@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+plugin="$HOME/.config/omarchy/plugins/community.rclone"
+units="$HOME/.config/systemd/user"
+config="$HOME/.config/omarchy-rclone.json"
+case "${1:-}" in
+  setup|resume)
+    if [[ $1 == setup && $# != 4 ]]; then echo "Usage: ./install setup LOCAL REMOTE DESTINATION" >&2; exit 2; fi
+    for cmd in python3 rclone systemctl omarchy omarchy-shell; do command -v "$cmd" >/dev/null; done
+    omarchy plugin validate "$PWD/community.rclone"
+    for path in "$plugin" "$units"/omarchy-rclone.{service,timer}; do
+      if [[ -e "$path" || -L "$path" ]]; then echo "Already exists: $path" >&2; exit 1; fi
+    done
+    mkdir -p "$(dirname "$plugin")" "$units"
+    if [[ $1 == resume ]]; then
+      test -f "$config" && test -f "$HOME/.local/state/omarchy-rclone/pair.json" || exit 1
+    else
+      python3 - "$config" "$2" "$3" "$4" <<'PY'
+import json,sys,pathlib
+_,config,folder,remote,destination=sys.argv
+with open(config,'x') as f:
+    json.dump(dict(folder=str(pathlib.Path(folder).expanduser().resolve(strict=True)),
+                   remote=remote,destination=destination), f,indent=2)
+PY
+    fi
+    cp -R community.rclone "$plugin"
+    cp systemd/omarchy-rclone.{service,timer} "$units/"
+    systemctl --user daemon-reload
+    omarchy-shell shell rescanPlugins
+    omarchy plugin enable community.rclone --section right
+    echo "Review $config and exclusions before running ./install start."
+    ;;
+  start)
+    if [[ ! -f "$HOME/.local/state/omarchy-rclone/pair.json" ]]; then
+      "$plugin/drive" init
+    else
+      systemctl --user start omarchy-rclone.service
+    fi
+    systemctl --user enable --now omarchy-rclone.timer
+    ;;
+  remove)
+    test -f "$plugin/manifest.json"
+    systemctl --user disable --now omarchy-rclone.timer
+    if [[ $(systemctl --user show omarchy-rclone.service -p ActiveState --value) =~ ^(active|activating|deactivating|reloading)$ ]]; then
+      echo "Sync still running. Retry after completion." >&2; exit 1
+    fi
+    omarchy plugin disable community.rclone
+    for name in drive manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
+      if [[ -f "$plugin/$name" ]]; then unlink "$plugin/$name"; fi
+    done
+    rmdir "$plugin/i18n" "$plugin" || echo "Extra plugin files retained."
+    unlink "$units/omarchy-rclone.service"
+    unlink "$units/omarchy-rclone.timer"
+    systemctl --user daemon-reload
+    echo "Preserved your folders, config and sync history."
+    ;;
+  *) echo "Use ./install setup LOCAL REMOTE DESTINATION, ./install start, or ./install remove"; exit 2 ;;
+esac

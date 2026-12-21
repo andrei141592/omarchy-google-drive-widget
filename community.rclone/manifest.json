@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "community.rclone",
+  "name": "Google Drive",
+  "version": "0.1.0",
+  "author": "Omarchy Rclone contributors",
+  "description": "Shows local rclone sync status and checks storage on demand.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Google Drive",
+    "description": "Drive sync status and controls",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

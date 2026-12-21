@@ -1,0 +1,17 @@
+{
+  "ok": "Last sync succeeded",
+  "running": "Syncing…",
+  "failed": "Sync failed",
+  "late": "Sync overdue",
+  "offline": "Offline",
+  "last": "Last successful sync",
+  "next": "Next sync",
+  "space": "Available storage",
+  "errors": "Recent errors · 24 h",
+  "sync": "Sync now",
+  "open": "Open Google Drive",
+  "unknown": "Unavailable",
+  "loading": "Checking…",
+  "paused": "Schedule inactive",
+  "tip": "Google Drive · %1"
+}

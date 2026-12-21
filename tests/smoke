@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Use real bisync on two temporary local directories. Never contact Drive.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+HOME=$(mktemp -d)
+export HOME
+trap 'python3 -c "import shutil,os; shutil.rmtree(os.environ[\"HOME\"])"' EXIT
+export RCLONE_CONFIG="$HOME/rclone.conf"
+ENGINE=$(command -v rclone)
+export ENGINE
+export PATH="$HOME/bin:$PATH"
+mkdir -p "$HOME"/{bin,cloud,"My Notes"}
+printf '[fixture]\ntype = alias\nremote = %s/cloud\n' "$HOME" > "$RCLONE_CONFIG"
+for cmd in omarchy omarchy-shell; do
+  printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$cmd"
+done
+printf '#!/bin/sh\nif [ "$2" = show ]; then echo inactive; fi\nexit 0\n' > "$HOME/bin/systemctl"
+cat > "$HOME/bin/rclone" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == listremotes ]]; then echo 'fixture: drive'; exit; fi
+exec "$ENGINE" "$@"
+
+SH
+chmod +x "$HOME/bin/"*
+src="$HOME/My Notes"
+dest="$HOME/cloud/Test"
+plugin="$HOME/.config/omarchy/plugins/community.rclone"
+state="$HOME/.local/state/omarchy-rclone"
+expect_failure() {
+  if "$@" >"$HOME/negative.log" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
+}
+echo one > "$src/local.txt"
+echo private > "$src/.env"
+./install setup "$src" fixture Test
+if [[ -n ${XDG_RUNTIME_DIR:-} ]] && command -v systemd-analyze >/dev/null; then
+  systemd-analyze --user verify "$HOME"/.config/systemd/user/omarchy-rclone.{service,timer}
+fi
+expect_failure ./install setup "$src" fixture Test
+mkdir "$dest"
+touch "$dest/existing"
+expect_failure ./install start
+test ! -e "$dest/local.txt"
+unlink "$dest/existing"
+./install start
+cmp "$src/local.txt" "$dest/local.txt"
+test ! -e "$dest/.env"
+expect_failure "$plugin/drive" init
+echo two > "$dest/remote.txt"
+"$plugin/drive" sync
+cmp "$src/remote.txt" "$dest/remote.txt"
+echo 'updated content' > "$src/local.txt"
+"$plugin/drive" sync
+cmp "$src/local.txt" "$dest/local.txt"
+grep -rq one "$HOME/cloud/.omarchy-rclone-versions"
+./install remove
+test ! -e "$plugin"
+./install resume
+"$plugin/drive" sync
+echo "wrong marker" > "$dest/.omarchy-rclone-check"
+expect_failure "$plugin/drive" sync
+cmp "$src/local.txt" "$dest/local.txt"
+unlink "$dest/.omarchy-rclone-check"
+expect_failure "$plugin/drive" sync
+grep -qx failed "$state/widget-status"
+./install remove
+
+test ! -e "$plugin"
+test -f "$state/pair.json"
+cmp "$src/local.txt" "$dest/local.txt"
+echo 'Smoke test passed'

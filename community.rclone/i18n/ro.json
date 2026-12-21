@@ -1,0 +1,17 @@
+{
+  "ok": "Sincronizare reușită",
+  "running": "Se sincronizează…",
+  "failed": "Sincronizare eșuată",
+  "late": "Sincronizare întârziată",
+  "offline": "Fără conexiune",
+  "last": "Ultima sincronizare reușită",
+  "next": "Următoarea sincronizare",
+  "space": "Spațiu disponibil",
+  "errors": "Erori recente · 24 h",
+  "sync": "Sincronizează acum",
+  "open": "Deschide Google Drive",
+  "unknown": "Indisponibil",
+  "loading": "Se verifică…",
+  "paused": "Programare inactivă",
+  "tip": "Google Drive · %1"
+}
