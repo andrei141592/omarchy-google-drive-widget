@@ -1,0 +1,9 @@
+[Unit]
+Description=Omarchy Google Drive sync
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/.config/omarchy/plugins/community.rclone/drive sync %i
+ExecStopPost=%h/.config/omarchy/plugins/community.rclone/drive stop
+TimeoutStartSec=90min

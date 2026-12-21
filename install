@@ -10,12 +10,12 @@ case "${1:-}" in
     if [[ $1 == setup && $# != 4 ]]; then echo "Usage: ./install setup LOCAL REMOTE DESTINATION" >&2; exit 2; fi
     for cmd in python3 rclone systemctl omarchy omarchy-shell; do command -v "$cmd" >/dev/null; done
     omarchy plugin validate "$PWD/community.rclone"
-    for path in "$plugin" "$units"/omarchy-rclone.{service,timer}; do
+    for path in "$plugin" "$units"/omarchy-rclone.{service,timer} "$units/omarchy-rclone-folder@.service"; do
       if [[ -e "$path" || -L "$path" ]]; then echo "Already exists: $path" >&2; exit 1; fi
     done
     mkdir -p "$(dirname "$plugin")" "$units"
     if [[ $1 == resume ]]; then
-      test -f "$config" && test -f "$HOME/.local/state/omarchy-rclone/pair.json" || exit 1
+      test -f "$config" || exit 1
     else
       python3 - "$config" "$2" "$3" "$4" <<'PY'
 import json,sys,pathlib
@@ -26,7 +26,11 @@ with open(config,'x') as f:
 PY
     fi
     cp -R community.rclone "$plugin"
-    cp systemd/omarchy-rclone.{service,timer} "$units/"
+    cp systemd/omarchy-rclone* "$units/"
+    if [[ -f "$HOME/.local/state/omarchy-rclone/schedule.saved" ]]; then
+      mkdir -p "$units/omarchy-rclone.timer.d"
+      cp "$HOME/.local/state/omarchy-rclone/schedule.saved" "$units/omarchy-rclone.timer.d/schedule.conf"
+    fi
     systemctl --user daemon-reload
     omarchy-shell shell rescanPlugins
     omarchy plugin enable community.rclone --section right
@@ -42,16 +46,24 @@ PY
     ;;
   remove)
     test -f "$plugin/manifest.json"
+    mkdir -p "$HOME/.local/state/omarchy-rclone"
+    exec 9>"$HOME/.local/state/omarchy-rclone/lock"
+    flock -n 9 || { echo "A sync is running. Please retry after completion." >&2; exit 1; }
     systemctl --user disable --now omarchy-rclone.timer
     if [[ $(systemctl --user show omarchy-rclone.service -p ActiveState --value) =~ ^(active|activating|deactivating|reloading)$ ]]; then
       echo "Sync still running. Retry after completion." >&2; exit 1
     fi
     omarchy plugin disable community.rclone
-    for name in drive manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
+    if [[ -f "$units/omarchy-rclone.timer.d/schedule.conf" ]]; then
+      mv "$units/omarchy-rclone.timer.d/schedule.conf" "$HOME/.local/state/omarchy-rclone/schedule.saved"
+      rmdir "$units/omarchy-rclone.timer.d" 2>/dev/null || true
+    fi
+    for name in drive core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
       if [[ -f "$plugin/$name" ]]; then unlink "$plugin/$name"; fi
     done
     rmdir "$plugin/i18n" "$plugin" || echo "Extra plugin files retained."
     unlink "$units/omarchy-rclone.service"
+    unlink "$units/omarchy-rclone-folder@.service"
     unlink "$units/omarchy-rclone.timer"
     systemctl --user daemon-reload
     echo "Preserved your folders, config and sync history."

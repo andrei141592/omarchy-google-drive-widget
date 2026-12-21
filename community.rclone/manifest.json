@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "community.rclone",
   "name": "Google Drive",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "author": "Omarchy Rclone contributors",
-  "description": "Shows local rclone sync status and checks storage on demand.",
+  "description": "Manage Drive folders, activity, storage and sync schedules from the Omarchy bar.",
   "kinds": [
     "bar-widget"
   ],

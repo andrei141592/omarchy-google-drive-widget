@@ -10,5 +10,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: pacman -Syu --noconfirm --needed python rclone
+      - run: pacman -Syu --noconfirm --needed python rclone util-linux
       - run: bash -n install && bash -n tests/smoke && tests/smoke

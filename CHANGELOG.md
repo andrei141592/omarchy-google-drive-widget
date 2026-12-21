@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- Desktop settings for connecting, disconnecting and restoring folder pairs.
+- Configurable interval, bandwidth, notifications, low-storage warnings and additional exclusions.
+- Connection selection and access to rclone’s credential manager.
+- Existing one-folder installations retain their first pair and bisync history.
+
+### Included 0.2 features
+
+- Independent status, local and Drive shortcuts, and manual sync per folder.
+- Timed or indefinite pause and resume.
+- Storage meter, recent changes and local history with up to 100 events.
+- Theme-colored icon with the same transparent status cutout.
+
 ## 0.1.0
 
 First preview for Omarchy desktops using Google Drive.
