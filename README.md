@@ -1,5 +1,7 @@
 # Omarchy Google Drive Widget
 
+[![Tests](https://github.com/andrei141592/omarchy-google-drive-widget/actions/workflows/test.yml/badge.svg)](https://github.com/andrei141592/omarchy-google-drive-widget/actions/workflows/test.yml) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Monitor and manage two-way Google Drive sync from the Omarchy bar. Keep selected folders available offline, see what changed and recover conflicting files. [rclone bisync](https://rclone.org/bisync/) transfers the files.
 
 **Built for people and AI agents.** Use the widget, ask your configured Omarchy agent for a health check, or automate tasks through a versioned JSON CLI. Routine status checks work offline.

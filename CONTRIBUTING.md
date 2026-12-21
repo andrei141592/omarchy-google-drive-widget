@@ -19,4 +19,4 @@ The smoke suite creates a temporary home and a local rclone alias. Run settings 
 
 Explain the behavior change and how you tested it. Cover failure cases. Keep CLI compatibility, agent instructions, configuration validation and both translations in sync. Use sample data in screenshots. Remove private paths, email addresses, OAuth details and file contents from reports.
 
-The [GitHub Actions example](docs/github-actions-test.yml) runs the smoke suite on Arch Linux. To enable it in your fork, copy it to `.github/workflows/test.yml`.
+[GitHub Actions](.github/workflows/test.yml) runs the isolated smoke suite on Arch Linux for pushes and pull requests. No Google account or secrets are required.
