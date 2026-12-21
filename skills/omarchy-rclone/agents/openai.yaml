@@ -1,4 +1,4 @@
 interface:
-  display_name: "Omarchy Rclone"
+  display_name: "Omarchy Google Drive Widget"
   short_description: "Check and control Omarchy Google Drive sync"
   default_prompt: "Use $omarchy-rclone to check Google Drive sync and report any folder needing attention."

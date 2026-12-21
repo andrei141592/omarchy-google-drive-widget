@@ -1,6 +1,6 @@
 ---
 name: omarchy-rclone
-description: Check Google Drive sync, inspect Omarchy Rclone widget errors, preview transfers, verify folder contents or manage sync schedules and pairs using the installed omarchy-rclone CLI.
+description: Check Google Drive sync, inspect Omarchy Google Drive Widget errors, preview transfers, verify folder contents or manage sync schedules and pairs using the installed omarchy-rclone CLI.
 ---
 
 Use the terminal for all checks. Run `omarchy-rclone capabilities --json` for available commands and supported intervals. If missing, check ~/.local/bin/omarchy-rclone and the plugin installation.

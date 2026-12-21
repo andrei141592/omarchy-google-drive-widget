@@ -1,12 +1,51 @@
-# Omarchy Rclone
+# Omarchy Google Drive Widget
 
-A Google Drive widget for the Omarchy bar. Pair local folders with Google Drive, inspect recent transfers and manage the sync schedule. The default interval is 15 minutes. The status mark sits in a transparent circular cutout at the lower right of the Drive icon. Both follow the bar’s foreground color.
+Monitor and manage two-way Google Drive sync from the Omarchy bar. Keep selected folders available offline, see what changed and recover conflicting files. [rclone bisync](https://rclone.org/bisync/) transfers the files.
 
-<img src="docs/popup.png" width="464" alt="Google Drive popup with last and next sync times, storage usage, folder status and recent activity">
+**Built for people and AI agents.** Use the widget, ask your configured Omarchy agent for a health check, or automate tasks through a versioned JSON CLI. Routine status checks work offline.
 
-*Version 0.4 preview with sample data. English and Romanian are included.*
+[Install](#before-you-start) · [Agent quick start](#agent-quick-start) · [CLI reference](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Releases](https://github.com/andrei141592/omarchy-google-drive-widget/releases)
 
-<img src="docs/widget.png" width="120" alt="Drive icon with a small X in its circular cutout"> A failed run leaves an × on the bar.
+| Live status and activity | Sync settings |
+| :---: | :---: |
+| <img src="docs/popup.png" width="370" alt="Omarchy popup showing three synchronized folders, recent transfers, storage and Ask agent"> | <img src="docs/settings.png" width="470" alt="Settings showing automatic sync after edits, interval, bandwidth, alerts and file exclusions"> |
+
+*Version 0.5.0 with sample data. The widget follows the bar theme. English and Romanian are included.*
+
+## Agent quick start
+
+After [installation](#before-you-start), start with these local queries. They do not open windows or contact Google.
+
+```sh
+omarchy-rclone capabilities --json
+omarchy-rclone status --json
+omarchy-rclone doctor --local --json
+```
+
+Check `data.state`, `data.timer` and each folder's state. A successful status query can report a failed sync. Use these commands for a fresh remote check or transfer preview.
+
+```sh
+omarchy-rclone doctor --json
+omarchy-rclone verify --json
+omarchy-rclone sync --dry-run --json
+```
+
+The preview needs an initialized pair. Running `sync` without `--dry-run` can propagate deletions in both directions. Review the plan before authorizing a transfer.
+
+- **Agent instructions** · [AGENTS.md](AGENTS.md) for contributors and [SKILL.md](skills/omarchy-rclone/SKILL.md) for operators.
+- **Integration** · [Commands, JSON and exit codes](docs/cli.md), [configuration schema](community.rclone/config.schema.json) and [architecture](docs/architecture.md).
+- **Optional skill** · From a permanent checkout, link the skill to an agent that reads `~/.agents/skills`. Substitute your agent's skill directory if needed.
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -sT "$PWD/skills/omarchy-rclone" "$HOME/.agents/skills/omarchy-rclone"
+```
+
+The CLI, skill and systemd units use the name `omarchy-rclone`. The plugin ID is `community.rclone`.
+
+## Reading the bar
+
+<img src="docs/widget.png" width="120" alt="Drive symbol with a small X in its circular cutout"> A failed run leaves an × on the bar. The badge uses the same foreground color as the icon.
 
 | Badge | Meaning |
 | --- | --- |
@@ -17,20 +56,7 @@ A Google Drive widget for the Omarchy bar. Pair local folders with Google Drive,
 | ! | No successful sync yet, or the last success is overdue |
 | Ⅱ | Paused or no next run scheduled |
 
-## Terminal and agents
-
-After installation, query the last run, diagnose the connection or compare files without opening a window.
-
-```sh
-omarchy-rclone status --json
-omarchy-rclone doctor --json
-omarchy-rclone verify --json
-omarchy-rclone sync --dry-run --json
-```
-
-See the [command reference](docs/cli.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md), [architecture](docs/architecture.md) and [performance measurements](docs/performance.md). Agents can use the [optional skill](skills/omarchy-rclone/SKILL.md) by linking its directory into their skills directory.
-
-## New in 0.5
+## Sync controls
 
 - Enable **Sync after local edits** in Settings for a three-second delay after the last save. The scheduled scan remains active. Existing installations keep their current schedule by default.
 - Use **Browse Drive** to select a remote folder. Select a folder and browse again to go deeper. Clear the path to return to the root. Initial sync still requires an empty destination.
@@ -41,7 +67,7 @@ See the [command reference](docs/cli.md), [configuration](docs/configuration.md)
 ## Using the widget
 
 - **Folders** — Expand a row to see the destination, last successful run and any error. Open either folder or sync just that pair. The top timestamp covers the last successful run of all folders.
-- **Recent activity** — View five events in the popup or open the Activity tab for up to 100. ↑ and ↓ show upload and download, ↻ marks updates, × indicates a deletion and ⚠ indicates a potential conflict. History depends on rclone's log messages. Treat it as a convenience, not an audit log.
+- **Recent activity** — View five events in the popup or open the Activity tab for up to 100. ↑ and ↓ show upload and download, ↻ marks updates, × indicates a deletion and ⚠ indicates a potential conflict. History depends on rclone's log messages. Some events may be missing.
 - **Pause** — Choose 15 minutes, an hour, until local midnight or indefinitely. Timed pauses add a wake-up to the user timer. Resume restores the schedule. Use Sync now for an immediate transfer. Pausing never interrupts a running transfer.
 - **Storage** — The popup reuses storage readings for up to five minutes. The meter includes other services sharing the account quota. With warnings enabled, successful scheduled runs also check once per day. The default threshold is 90% used.
 - **Settings** — Add, disconnect or reconnect folders. Change the interval from 5 minutes to 24 hours, set a transfer limit in KiB/s, configure notifications and edit extra exclusions. Set bandwidth or the warning threshold to zero to disable that limit or warning.
@@ -64,11 +90,13 @@ Use Omarchy with its Quickshell bar, systemd user services, Python 3, GTK 4.10 o
 
 If the shared sign-in client hits Google's rate limit, see [personal OAuth setup](docs/oauth.md).
 
-## Install from a local checkout
+## Install the widget
 
-Clone the repository or extract the release archive. Run these commands from its root as your desktop user. The included installer sets up both the plugin and its systemd units. The example uses a fresh local folder and the remote path `gdrive:Laptop/Notes`.
+Run these commands as your desktop user. If you extracted a release archive, start in its root and skip the first two commands. The included installer sets up both the plugin and its systemd units. The example uses a fresh local folder and the remote path `gdrive:Laptop/Notes`.
 
 ```bash
+git clone https://github.com/andrei141592/omarchy-google-drive-widget.git
+cd omarchy-google-drive-widget
 mkdir "$HOME/DriveNotes"
 ./install setup "$HOME/DriveNotes" gdrive "Laptop/Notes"
 ```
@@ -95,7 +123,7 @@ The last two commands disable and enable the systemd timer. Use the popup to con
 
 ### Recovery
 
-- Stop the timer before investigating. If the original destination contained files, select an empty destination in the JSON file before retrying initialization.
+- Pause sync before investigating. This also covers the optional local watcher. If the original destination contained files, select an empty destination in the JSON file before retrying initialization.
 - A missing marker, changed folder pair or missing sync database stops normal sync. Check the account, mount and paths first. Preserve both copies and the state directory before attempting recovery. Never blindly force a resync.
 - rclone's 10% deletion guard can stop a run even for a single deletion in a small folder. Review changes and conflicts using the [bisync guide](https://rclone.org/bisync/).
 - Look for displaced files in `~/.local/state/omarchy-rclone/versions/` or `~/.local/state/omarchy-rclone/pairs/<id>/versions/` locally and `.omarchy-rclone-versions/` in My Drive. Monitor storage manually. No retention cleanup is scheduled.
@@ -121,4 +149,6 @@ omarchy agent look plugin "$PWD/community.rclone"
 
 The smoke test runs real rclone bisync between temporary directories. It substitutes the Drive backend, Omarchy and systemd commands. Set `CHECK_GTK=1` with a working GTK display to include the settings test. For a desktop test use a separate user account and a disposable Drive folder. Confirm both directions, badge transitions, correct free space and removal. Redact paths, account details and logs before reporting issues.
 
-MIT licensed. Independent community project using [rclone](https://rclone.org/), Omarchy and the Google Drive glyph supplied by Nerd Fonts. No font or Google credentials are distributed.
+See [configuration](docs/configuration.md), [performance measurements](docs/performance.md), [contribution guidelines](CONTRIBUTING.md) and [release notes](CHANGELOG.md).
+
+[MIT licensed](LICENSE). Independent community project using [rclone](https://rclone.org/), Omarchy and the Google Drive glyph supplied by Nerd Fonts. No font or Google credentials are distributed.

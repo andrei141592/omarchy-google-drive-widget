@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Omarchy Rclone configuration",
+  "title": "Omarchy Google Drive Widget configuration",
   "type": "object",
   "oneOf": [
     {"required": ["folder", "remote", "destination"]},
