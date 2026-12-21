@@ -31,5 +31,7 @@
   "pause60": "1 oră",
   "pausetomorrow": "Până mâine",
   "pause-1": "Nelimitat",
-  "actionFailed": "Eroare. Verifică setările."
+  "actionFailed": "Eroare. Verifică setările.",
+  "setup": "Ghid de instalare ↗",
+  "setupHint": "Configurează rclone și folosește programul de instalare pentru a alege dosarele. Sincronizarea începe după ce rulezi ./install start."
 }

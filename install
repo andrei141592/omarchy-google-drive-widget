@@ -6,12 +6,16 @@ plugin="$HOME/.config/omarchy/plugins/community.rclone"
 units="$HOME/.config/systemd/user"
 config="$HOME/.config/omarchy-rclone.json"
 cli="$HOME/.local/bin/omarchy-rclone"
+native=false
+if [[ "$PWD" -ef "$plugin" ]]; then native=true; fi
+runtime=(drive watch.py conflicts.py omarchy-rclone config.schema.json core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json)
 case "${1:-}" in
   setup|resume)
     if [[ $1 == setup && $# != 4 ]]; then echo "Usage: ./install setup LOCAL REMOTE DESTINATION" >&2; exit 2; fi
     for cmd in python3 rclone systemctl omarchy omarchy-shell; do command -v "$cmd" >/dev/null; done
-    omarchy plugin validate "$PWD/community.rclone"
+    omarchy plugin validate "$PWD"
     for path in "$plugin" "$cli" "$units"/omarchy-rclone.{service,timer} "$units"/omarchy-rclone-watch.service "$units/omarchy-rclone-folder@.service"; do
+      if $native && [[ "$path" == "$plugin" ]]; then continue; fi
       if [[ -e "$path" || -L "$path" ]]; then echo "Already exists: $path" >&2; exit 1; fi
     done
     mkdir -p "$(dirname "$plugin")" "$units"
@@ -27,7 +31,10 @@ with open(config,'x') as f:
 PY
     fi
     mkdir -p "$HOME/.local/bin"
-    cp -R community.rclone "$plugin"
+    if ! $native; then
+      mkdir -p "$plugin/i18n"
+      cp --parents "${runtime[@]}" "$plugin/"
+    fi
     ln -s "$plugin/omarchy-rclone" "$cli"
     cp systemd/omarchy-rclone* "$units/"
     if [[ -f "$HOME/.local/state/omarchy-rclone/schedule.saved" ]]; then
@@ -36,7 +43,7 @@ PY
     fi
     systemctl --user daemon-reload
     omarchy-shell shell rescanPlugins
-    omarchy plugin enable community.rclone --section right
+    if ! $native; then omarchy plugin enable community.rclone --section right; fi
     echo "Review $config and exclusions before running ./install start."
     ;;
   start)
@@ -50,6 +57,10 @@ PY
     ;;
   remove)
     test -f "$plugin/manifest.json"
+    if [[ ! -f "$units/omarchy-rclone.service" ]]; then
+      echo "No sync service installed. Use omarchy plugin remove community.rclone."
+      exit 0
+    fi
     mkdir -p "$HOME/.local/state/omarchy-rclone"
     exec 9>"$HOME/.local/state/omarchy-rclone/lock"
     flock -n 9 || { echo "A sync is running. Please retry after completion." >&2; exit 1; }
@@ -69,10 +80,14 @@ PY
     if [[ -L "$cli" && $(readlink "$cli") == "$plugin/omarchy-rclone" ]]; then
       unlink "$cli"
     fi
-    for name in drive watch.py conflicts.py omarchy-rclone config.schema.json core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
-      if [[ -f "$plugin/$name" ]]; then unlink "$plugin/$name"; fi
-    done
-    rmdir "$plugin/i18n" "$plugin" || echo "Extra plugin files retained."
+    if [[ -d "$plugin/.git" ]] || $native; then
+      echo "Run omarchy plugin remove community.rclone to remove the checkout."
+    else
+      for name in "${runtime[@]}"; do
+        if [[ -f "$plugin/$name" ]]; then unlink "$plugin/$name"; fi
+      done
+      rmdir "$plugin/i18n" "$plugin" || echo "Extra plugin files retained."
+    fi
     unlink "$units/omarchy-rclone.service"
     unlink "$units/omarchy-rclone-folder@.service"
     unlink "$units/omarchy-rclone.timer"

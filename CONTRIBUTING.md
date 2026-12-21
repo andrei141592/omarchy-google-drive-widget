@@ -9,7 +9,7 @@ Run these commands from the repository root with rclone, Python 3 and Omarchy av
 ```sh
 bash -n install
 bash -n tests/smoke
-omarchy plugin validate "$PWD/community.rclone"
+omarchy plugin validate "$PWD"
 tests/smoke
 ```
 

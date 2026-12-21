@@ -1,6 +1,6 @@
 # Configuration
 
-The installer manages ~/.config/omarchy-rclone.json. Use Settings or config set to keep the timer and widget consistent. The [JSON Schema](../community.rclone/config.schema.json) describes file structure. Run `omarchy-rclone config validate` for runtime checks such as path restrictions and overlapping pairs. Credentials remain with rclone.
+The installer manages ~/.config/omarchy-rclone.json. Use Settings or config set to keep the timer and widget consistent. The [JSON Schema](../config.schema.json) describes file structure. Run `omarchy-rclone config validate` for runtime checks such as path restrictions and overlapping pairs. Credentials remain with rclone.
 
 - minutes defaults to 15. Use capabilities for allowed intervals.
 - bandwidth is KiB/s. Zero removes the cap. warn is percent used. Zero disables warnings.

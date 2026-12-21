@@ -10,7 +10,7 @@ Monitor and manage two-way Google Drive sync from the Omarchy bar. Keep selected
 
 | Live status and activity | Sync settings |
 | :---: | :---: |
-| <img src="docs/popup.png" width="370" alt="Omarchy popup showing three synchronized folders, recent transfers, storage and Ask agent"> | <img src="docs/settings.png" width="470" alt="Settings showing automatic sync after edits, interval, bandwidth, alerts and file exclusions"> |
+| <img src="preview.png" width="370" alt="Omarchy popup showing three synchronized folders, recent transfers, storage and Ask agent"> | <img src="docs/settings.png" width="470" alt="Settings showing automatic sync after edits, interval, bandwidth, alerts and file exclusions"> |
 
 *Version 0.5.0 with sample data. The widget follows the bar theme. English and Romanian are included.*
 
@@ -35,7 +35,7 @@ omarchy-rclone sync --dry-run --json
 The preview needs an initialized pair. Running `sync` without `--dry-run` can propagate deletions in both directions. Review the plan before authorizing a transfer.
 
 - **Agent instructions** · [AGENTS.md](AGENTS.md) for contributors and [SKILL.md](skills/omarchy-rclone/SKILL.md) for operators.
-- **Integration** · [Commands, JSON and exit codes](docs/cli.md), [configuration schema](community.rclone/config.schema.json) and [architecture](docs/architecture.md).
+- **Integration** · [Commands, JSON and exit codes](docs/cli.md), [configuration schema](config.schema.json) and [architecture](docs/architecture.md).
 - **Optional skill** · From a permanent checkout, link the skill to an agent that reads `~/.agents/skills`. Substitute your agent's skill directory if needed.
 
 ```sh
@@ -94,16 +94,23 @@ If the shared sign-in client hits Google's rate limit, see [personal OAuth setup
 
 ## Install the widget
 
-Run these commands as your desktop user. If you extracted a release archive, start in its root and skip the first two commands. The included installer sets up both the plugin and its systemd units. The example uses a fresh local folder and the remote path `gdrive:Laptop/Notes`.
+Install through the [Omarchy plugin manager](https://plugins.omarchy.org/) as your desktop user. The bar widget links to this guide until you finish setup. Adding it does not grant Drive access or start transfers.
 
 ```bash
-git clone https://github.com/andrei141592/omarchy-google-drive-widget.git
-cd omarchy-google-drive-widget
+omarchy plugin add https://github.com/andrei141592/omarchy-google-drive-widget.git --enable
+cd "$HOME/.config/omarchy/plugins/community.rclone"
+```
+
+If you already installed the widget from the marketplace, just run the `cd` command. Alternatively, start from a separate Git checkout or extracted archive and skip both commands. Use one installation method per account. For existing pairs, see [upgrades](#remove-or-upgrade).
+
+After [connecting rclone](#connect-google-drive), create a fresh local folder and choose an empty Drive destination. Run the following in the plugin directory.
+
+```bash
 mkdir "$HOME/DriveNotes"
 ./install setup "$HOME/DriveNotes" gdrive "Laptop/Notes"
 ```
 
-Setup installs the widget and service files. Review `~/.config/omarchy-rclone.json` and the installed `~/.config/omarchy/plugins/community.rclone/exclusions` before the first transfer. The filters skip common secrets and build outputs, but filenames alone cannot protect sensitive content.
+Setup installs the CLI and service files. From a standalone checkout it also installs the widget. Review `~/.config/omarchy-rclone.json` and the installed `~/.config/omarchy/plugins/community.rclone/exclusions` before the first transfer. The filters skip common secrets and build outputs, but filenames alone cannot protect sensitive content.
 
 ```bash
 ./install start
@@ -133,6 +140,17 @@ The last two commands disable and enable the systemd timer. Use the popup to con
 
 ### Remove or upgrade
 
+For a marketplace install, remove the sync services **before** removing the plugin directory. Use these commands for a configured widget. If you only added the bar widget, the last command is sufficient.
+
+```bash
+cd "$HOME/.config/omarchy/plugins/community.rclone"
+./install remove
+cd "$HOME"
+omarchy plugin remove community.rclone
+```
+
+For a standalone installation, run this from your original checkout instead.
+
 ```bash
 ./install remove
 ```
@@ -145,8 +163,8 @@ Upgrading from 0.1.0? Run the old checkout’s `./install remove` first, then us
 
 ```bash
 tests/smoke
-omarchy plugin validate "$PWD/community.rclone"
-omarchy agent look plugin "$PWD/community.rclone"
+omarchy plugin validate "$PWD"
+omarchy agent look plugin "$PWD"
 ```
 
 The smoke test runs real rclone bisync between temporary directories. It substitutes the Drive backend, Omarchy and systemd commands. Set `CHECK_GTK=1` with a working GTK display to include the settings test. For a desktop test use a separate user account and a disposable Drive folder. Confirm both directions, badge transitions, correct free space and removal. Redact paths, account details and logs before reporting issues.

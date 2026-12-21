@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "community.rclone",
-  "name": "Google Drive",
-  "version": "0.5.0",
+  "name": "Omarchy Google Drive Widget",
+  "version": "0.5.1",
   "author": "Omarchy Google Drive Widget contributors",
   "description": "Monitor and manage two-way Google Drive sync from the Omarchy bar or an agent-friendly JSON CLI.",
   "kinds": [
@@ -17,5 +17,6 @@
     "category": "Tools",
     "allowMultiple": false,
     "defaultSection": "right"
-  }
+  },
+  "license": "MIT"
 }

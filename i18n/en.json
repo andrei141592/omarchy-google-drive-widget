@@ -31,5 +31,7 @@
   "pause60": "1 hour",
   "pausetomorrow": "Until tomorrow",
   "pause-1": "Indefinitely",
-  "actionFailed": "Action failed. Check your settings."
+  "actionFailed": "Action failed. Check your settings.",
+  "setup": "Setup guide ↗",
+  "setupHint": "Connect rclone and run the included installer to choose your folders. Sync starts only after you run ./install start."
 }

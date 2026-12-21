@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Support installation with Omarchy's plugin manager and show a setup guide before the first sync.
+- Keep service setup explicit and preserve the plugin checkout during service removal.
+
 ## 0.5.0
 
 - Added optional inotify sync, Drive folder browsing, transfer progress, conflict review and an Ask agent action.
