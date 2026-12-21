@@ -4,7 +4,7 @@ A Google Drive widget for the Omarchy bar. Pair local folders with Google Drive,
 
 <img src="docs/popup.png" width="464" alt="Google Drive popup with last and next sync times, storage usage, folder status and recent activity">
 
-*Preview with sample data. English and Romanian are included.*
+*Version 0.4 preview with sample data. English and Romanian are included.*
 
 <img src="docs/widget.png" width="120" alt="Drive icon with a small X in its circular cutout"> A failed run leaves an × on the bar.
 
@@ -29,6 +29,14 @@ omarchy-rclone sync --dry-run --json
 ```
 
 See the [command reference](docs/cli.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md), [architecture](docs/architecture.md) and [performance measurements](docs/performance.md). Agents can use the [optional skill](skills/omarchy-rclone/SKILL.md) by linking its directory into their skills directory.
+
+## New in 0.5
+
+- Enable **Sync after local edits** in Settings for a three-second delay after the last save. The scheduled scan remains active. Existing installations keep their current schedule by default.
+- Use **Browse Drive** to select a remote folder. Select a folder and browse again to go deeper. Clear the path to return to the root. Initial sync still requires an empty destination.
+- Long transfers can display a percentage when rclone knows the byte total. The **Conflicts** tab can restore a local copy while retaining both versions.
+- **Ask agent** launches your configured Omarchy agent with a fixed prompt for local diagnostics. The agent can see folder metadata. This prompt requests read-only behavior and does not sandbox the agent.
+- Drive IDs help catch renamed or replaced destinations. See [troubleshooting](docs/troubleshooting.md) and [related projects](docs/comparison.md).
 
 ## Using the widget
 

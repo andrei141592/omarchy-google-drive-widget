@@ -12,3 +12,5 @@ Use the terminal for all checks. Run `omarchy-rclone capabilities --json` for av
 5. For settings and folder changes use --dry-run first and --apply only for authorized changes. Prefer IDs from `folders --json`. Run resume only if the pause should end.
 
 On exit 3 check for active work, pauses and missing markers. On exit 4 inspect errors and doctor. Preserve both copies, filters and bisync state when troubleshooting. Never force resync, replace markers or delete history to clear errors. Use open and settings only when the user requests desktop interaction.
+
+For 0.5 or later, use `conflicts scan ID --json` for current local candidates. Review both copies and the truncated flag. Use conflicts restore with --dry-run before any authorized restore. Be explicit that both copies stay and sync can upload the result. Inspect the watch preference in status and the service in doctor. Never clear a Drive ID pin to bypass a mismatch.

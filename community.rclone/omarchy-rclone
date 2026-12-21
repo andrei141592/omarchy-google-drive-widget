@@ -74,11 +74,22 @@ def parser():
     pages["activity"].add_argument(
         "--limit", type=int, default=5, choices=range(1, 101), metavar="1..100"
     )
-    pages["conflicts"].add_argument("op", choices=["list"])
+    conflicts = pages["conflicts"].add_subparsers(dest="op", required=True)
+    conflicts.add_parser("list")
+    conflicts.add_parser("scan").add_argument("pair", nargs="?")
+    restore = conflicts.add_parser("restore", allow_abbrev=False)
+    restore.add_argument("pair")
+    restore.add_argument("original")
+    restore.add_argument("--copy", type=int, choices=[1, 2], required=True)
+    change(restore)
+
     pages["storage"].add_argument("--fresh", action="store_true")
     pages["doctor"].add_argument("--local", action="store_true", help="Skip cloud checks")
     fs = pages["folders"].add_subparsers(dest="op")
     fs.add_parser("list")
+    browse = fs.add_parser("browse")
+    browse.add_argument("remote")
+    browse.add_argument("parent", nargs="?", default="")
     add = fs.add_parser("add", allow_abbrev=False)
     for name in ("local", "remote", "destination"):
         add.add_argument(name)
@@ -93,6 +104,7 @@ def parser():
     edit = cfg.add_parser("set", allow_abbrev=False)
     for name in ("minutes", "bandwidth", "warn"):
         edit.add_argument("--" + name, type=int)
+    edit.add_argument("--watch", choices=("on", "off"))
     edit.add_argument("--notifications", choices=("on", "off"))
     group = edit.add_mutually_exclusive_group()
     group.add_argument(
@@ -167,6 +179,7 @@ def rows(cfg):
                 target=c.target(p),
                 state=state,
                 last_success=stamp(last),
+                progress=meta.get("progress"),
             )
         )
     return out
@@ -192,6 +205,7 @@ def status(cfg):
     return dict(
         state=state,
         timer=timer,
+        watch=cfg["watch"],
         interval_minutes=cfg["minutes"],
         last_success=stamp(int(lastfile.read_text())) if lastfile.exists() else None,
         next_run=stamp(
@@ -209,6 +223,16 @@ def doctor(cfg, local):
 
     check("rclone", shutil.which("rclone"), "Install rclone and check PATH.")
     check("timer", schedule()[0] == "active", "Check systemctl --user status omarchy-rclone.timer.")
+    if cfg["watch"]:
+        check(
+            "watch",
+            sp.run(
+                ["systemctl", "--user", "is-active", "--quiet", c.UNIT + "-watch.service"]
+            ).returncode
+            == 0,
+            "Check the local watcher service.",
+        )
+    listings = {}
     check("folders", cfg["pairs"], "Connect a folder in Settings.")
     check("paused", not c.paused(cfg), "Check the planned resume time.")
     for p, row in zip(cfg["pairs"], rows(cfg)):
@@ -230,9 +254,10 @@ def doctor(cfg, local):
         check(key + "recent", row["state"] in ("ok", "running"), "Inspect status and errors.")
         if not local:
             try:
+                c.drive_id(p, listings)
                 c.run("rclone", "check", "--one-way", "--include", "/" + marker, localdir, dest)
                 ok = (localdir / marker).is_file()
-            except (OSError, sp.SubprocessError):
+            except (OSError, ValueError, sp.SubprocessError):
                 ok = False
             check(key + "remote", ok, "Check the Drive account, connection and matching marker.")
     if not local:
@@ -333,7 +358,14 @@ def dispatch(a):
             commands=COMMANDS,
             intervals=c.INTERVALS,
             exit_codes={0: "success", **{k: v[0] for k, v in HINTS.items()}},
-            preview=["sync", "folders add", "folders remove", "folders reconnect", "config set"],
+            preview=[
+                "conflicts restore",
+                "sync",
+                "folders add",
+                "folders remove",
+                "folders reconnect",
+                "config set",
+            ],
         )
     if cmd == "version":
         return dict(version=VERSION)
@@ -389,6 +421,18 @@ def dispatch(a):
                 if r["state"] == "failed"
             ]
         )
+    if cmd == "conflicts" and a.op != "list":
+        import conflicts
+
+        pairs = select(cfg, a.pair)
+        result = conflicts.scan(pairs)
+        if a.op == "scan":
+            return result
+        matches = [g for g in result["groups"] if g["original"] == a.original]
+        if len(matches) != 1:
+            raise Problem(2, "No unique conflict found. Refresh the scan.")
+        conflicts.restore(matches[0], a.copy, a.apply)
+        return dict(original=a.original, copy=a.copy, dry_run=a.dry_run)
     if cmd in ("activity", "conflicts"):
         events = c.read(c.STATE / "events.json", [])
         for event in events:
@@ -397,6 +441,10 @@ def dispatch(a):
             return dict(recent_conflicts=[e for e in events if e["kind"] == "conflict"])
         return dict(activity=events[: a.limit])
     if cmd == "folders":
+        if a.op == "browse":
+            if a.remote not in c.remotes():
+                raise Problem(2, "Unknown remote")
+            return dict(folders=[r["Name"] for r in c.drive_folders(a.remote, a.parent)])
         if a.op in (None, "list"):
             return dict(
                 active=rows(cfg),
@@ -418,6 +466,8 @@ def dispatch(a):
             for k in ("minutes", "bandwidth", "warn", "exclude")
             if getattr(a, k) is not None
         }
+        if a.watch is not None:
+            changes["watch"] = a.watch == "on"
         if a.notifications is not None:
             changes["notifications"] = a.notifications == "on"
         if a.clear_exclusions:
@@ -450,6 +500,9 @@ def dispatch(a):
         if not pairs:
             raise Problem(3, "No active pair.")
         if cmd == "verify":
+            listings = {}
+            for p in pairs:
+                c.drive_id(p, listings)
             checks = [compare(cfg, p) for p in pairs]
             if not all(r["equal"] for r in checks):
                 raise Problem(5, "Folder contents differ.", dict(checks=checks))
@@ -464,7 +517,7 @@ def main():
     code = 0
     payload = {"schema_version": 1, "version": VERSION}
     try:
-        a = parser().parse_args(args)
+        a = argparse.Namespace(cmd="status") if args == ["status"] else parser().parse_args(args)
         payload["command"] = a.cmd
         with open(os.devnull, "w") as sink:
             # Also silence child-process diagnostics, which may contain private paths.
@@ -481,7 +534,11 @@ def main():
         payload["message"] = exc.message
     except (ValueError, TypeError, KeyError, StopIteration, FileNotFoundError) as exc:
         code = (
-            3 if str(exc).startswith(("A sync", "Missing or invalid local", "Pair changed")) else 2
+            3
+            if str(exc).startswith(
+                ("A sync", "Missing or invalid local", "Drive folder", "Pair changed")
+            )
+            else 2
         )
         payload["message"] = "Check configuration, pair history and command arguments."
     except SystemExit as exc:

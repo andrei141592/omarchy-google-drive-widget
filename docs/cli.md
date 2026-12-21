@@ -42,3 +42,11 @@ omarchy-rclone config set --clear-exclusions --dry-run --json
 ```
 
 Adding validates the pair locally. The initial transfer checks that the cloud destination is empty. Removal disconnects the pair and retains files. Reconnection may propagate intervening changes. Sync preview relies on rclone log wording. Check verify separately for differences. Listings, activity and samples may contain private filenames. Keep them local.
+
+## Version 0.5 additions
+
+- `folders browse gdrive` lists Drive directories. Append a relative path to browse inside a folder.
+- `config set --watch on --dry-run` previews local edit detection. Use --apply to enable it or --watch off --apply to disable it.
+- `status` includes the watch preference and optional per-folder progress in bytes.
+- `conflicts scan [ID]` inspects local files for paired conflict1 and conflict2 suffixes where the original is absent. Results include size, timestamps and names. Check truncated. The scan stops at 20,000 entries or 100 groups. Matching filenames can be unrelated to rclone. Inspect both copies before choosing.
+- `conflicts restore main "notes.txt" --copy 1 --dry-run` checks whether the selected file could be copied to the vacant original name. Use --apply only after reviewing the copies. Each command rescans. Both numbered copies remain. A subsequent sync can upload the result.

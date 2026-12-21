@@ -11,7 +11,7 @@ case "${1:-}" in
     if [[ $1 == setup && $# != 4 ]]; then echo "Usage: ./install setup LOCAL REMOTE DESTINATION" >&2; exit 2; fi
     for cmd in python3 rclone systemctl omarchy omarchy-shell; do command -v "$cmd" >/dev/null; done
     omarchy plugin validate "$PWD/community.rclone"
-    for path in "$plugin" "$cli" "$units"/omarchy-rclone.{service,timer} "$units/omarchy-rclone-folder@.service"; do
+    for path in "$plugin" "$cli" "$units"/omarchy-rclone.{service,timer} "$units"/omarchy-rclone-watch.service "$units/omarchy-rclone-folder@.service"; do
       if [[ -e "$path" || -L "$path" ]]; then echo "Already exists: $path" >&2; exit 1; fi
     done
     mkdir -p "$(dirname "$plugin")" "$units"
@@ -46,6 +46,7 @@ PY
       systemctl --user start omarchy-rclone.service
     fi
     systemctl --user enable --now omarchy-rclone.timer
+    "$plugin/drive" configure-watch
     ;;
   remove)
     test -f "$plugin/manifest.json"
@@ -53,6 +54,10 @@ PY
     exec 9>"$HOME/.local/state/omarchy-rclone/lock"
     flock -n 9 || { echo "A sync is running. Please retry after completion." >&2; exit 1; }
     systemctl --user disable --now omarchy-rclone.timer
+    if [[ -f "$units/omarchy-rclone-watch.service" ]]; then
+      systemctl --user disable --now omarchy-rclone-watch.service
+      unlink "$units/omarchy-rclone-watch.service"
+    fi
     if [[ $(systemctl --user show omarchy-rclone.service -p ActiveState --value) =~ ^(active|activating|deactivating|reloading)$ ]]; then
       echo "Sync still running. Retry after completion." >&2; exit 1
     fi
@@ -64,7 +69,7 @@ PY
     if [[ -L "$cli" && $(readlink "$cli") == "$plugin/omarchy-rclone" ]]; then
       unlink "$cli"
     fi
-    for name in drive omarchy-rclone config.schema.json core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
+    for name in drive watch.py conflicts.py omarchy-rclone config.schema.json core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
       if [[ -f "$plugin/$name" ]]; then unlink "$plugin/$name"; fi
     done
     rmdir "$plugin/i18n" "$plugin" || echo "Extra plugin files retained."

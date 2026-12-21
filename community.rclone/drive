@@ -8,6 +8,8 @@ import core as c
 def main(action, *args):
     if action in ("init", "scheduled", "sync"):
         c.sync(action, *args)
+    elif action == "configure-watch":
+        c.configure_watch(c.config())
     elif action == "pause":
         c.pause(*args)
     elif action == "open":

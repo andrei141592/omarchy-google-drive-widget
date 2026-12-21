@@ -47,6 +47,10 @@ cli("folders", "remove", "main", code=2)
 cli("folders", "remove", "main", "--dry-run")
 assert cli("folders")["active"]
 cli("remotes")
+assert "Test" in cli("folders", "browse", "fixture")["folders"]
+cli("config", "set", "--watch", "on", "--dry-run")
+assert cli("status")["watch"] is False
+assert cli("conflicts", "scan")["groups"] == []
 cli("config", "set", "--exclude", "*.tmp", "--apply")
 cli("verify")
 (src / "upload-me").write_text("content")

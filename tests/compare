@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Pass an already reviewed checkout of saigkill/omarchy-google-drive at 583d774.
+set -euo pipefail
+helper=$(realpath "${1:?Pass a checkout of saigkill/omarchy-google-drive}/gdrive_helper.py")
+cd "$(dirname "$0")/.."
+test -f "$helper"
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/shim"; rmdir "$tmp"' EXIT
+sed -n '/^cat > .*bin\/rclone.*SH/,/^SH$/p' tests/smoke | sed '1d;$d' > "$tmp/shim"
+test -s "$tmp/shim"
+bwrap --die-with-parent --unshare-all --new-session --clearenv \
+  --setenv PATH /tools:/usr/bin --setenv HOME /home/test --setenv XDG_RUNTIME_DIR /run/user \
+  --setenv LC_ALL C.UTF-8 --ro-bind /usr /usr --symlink usr/bin /bin \
+  --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev \
+  --tmpfs /tmp --tmpfs /home --dir /home/test --dir /run/user \
+  --ro-bind "$(command -v rclone)" /tools/rclone --ro-bind "$helper" /reference.py \
+  --ro-bind "$PWD/community.rclone" /ours --ro-bind "$tmp/shim" /shim \
+  --ro-bind "$PWD/tests/compare.py" /compare.py --chdir /home/test python /compare.py

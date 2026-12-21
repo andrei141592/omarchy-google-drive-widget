@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "community.rclone",
   "name": "Google Drive",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "Omarchy Rclone contributors",
   "description": "Manage Drive folders, activity, storage and sync schedules from the Omarchy bar.",
   "kinds": [

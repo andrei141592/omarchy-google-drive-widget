@@ -17,6 +17,7 @@
     "bandwidth": {"type": "integer", "minimum": 0, "maximum": 1048576, "default": 0},
     "warn": {"type": "integer", "minimum": 0, "maximum": 100, "default": 90},
     "notifications": {"type": "boolean", "default": true},
+    "watch": {"type": "boolean", "default": false},
     "exclude": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "drive_folder_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}
   },

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Added optional inotify sync, Drive folder browsing, transfer progress, conflict review and an Ask agent action.
+- Pin Drive folder IDs and batch read-only marker comparisons. Keep per-pair transfers serialized.
+- Added isolated comparisons of CLI latency, sync time, CPU and idle watcher overhead.
+
 ## 0.4.0
 
 - Added a versioned JSON CLI, runtime configuration validation, JSON Schema and an optional agent skill.

@@ -9,3 +9,5 @@ The installer manages ~/.config/omarchy-rclone.json. Use Settings or config set 
 - pairs and detached hold active and disconnected mappings. Keep IDs, paths, markers and backup paths stable. Review both sides before changing filters or reconnecting.
 
 See [CLI examples](cli.md).
+
+Set watch to true in Settings or use `omarchy-rclone config set --watch on --apply` to enable local edit detection. The default is off. This adds a systemd user service and one kernel watch per included directory. Turning the option off removes its startup link. Pause from the widget to suspend transfers from both sources.

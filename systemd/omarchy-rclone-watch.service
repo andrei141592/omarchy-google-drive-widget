@@ -1,0 +1,13 @@
+[Unit]
+Description=Watch local Google Drive pairs for edits
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B %h/.config/omarchy/plugins/community.rclone/watch.py
+UMask=0077
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
