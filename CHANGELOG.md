@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Added a versioned JSON CLI, runtime configuration validation, JSON Schema and an optional agent skill.
+- Added diagnostics, filtered file comparisons and isolated previews for initialized pairs.
+- Load popup controls on demand, cache storage for five minutes and limit the bar summary to five events.
+
 ## 0.3.0
 
 - Desktop settings for connecting, disconnecting and restoring folder pairs.

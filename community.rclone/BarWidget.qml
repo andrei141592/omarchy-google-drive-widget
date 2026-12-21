@@ -102,6 +102,8 @@ BarWidget {
     function loadQuota() {
         if (!popupOpen || !online || !account || quota.running)
             return;
+        if (storage.remote === account && Date.now() / 1000 - storage.checked < 300)
+            return;
         storage = {};
         quota.command = ["/usr/bin/timeout", "15", helper, "quota", account];
         quota.running = true;
@@ -114,13 +116,18 @@ BarWidget {
         loadQuota()
     onResultChanged: if (popupOpen)
         info.running = true
-    onSummaryChanged: if (popupOpen)
-        info.running = true
+    onSummaryChanged: if (popupOpen && summary.minutes !== observedInterval) {
+        observedInterval = summary.minutes;
+        info.running = true;
+    }
+    property int observedInterval: 0
     onPopupOpenChanged: {
         if (popupOpen) {
+            observedInterval = summary.minutes || 0;
             info.running = true;
             loadQuota();
         } else {
+            retain.restart();
             showPause = false;
             selected = "";
             actionFailed = false;
@@ -267,237 +274,245 @@ BarWidget {
         color: Commons.Color.popups.text
         opacity: 0.18
     }
-    PopupCard {
-        id: card
-        anchorItem: root
-        bar: root.bar
-        owner: root
-        open: root.popupOpen
-        contentWidth: card.fittedContentWidth(Style.space(414))
-        contentHeight: card.fittedContentHeight(Math.min(stack.implicitHeight, Style.space(650)))
-        Flickable {
-            anchors.fill: parent
-            clip: true
-            contentHeight: stack.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
-            Column {
-                id: stack
-                width: parent.width
-                spacing: Style.space(10)
-                Item {
+    // Let the exit animation finish before releasing the popup controls.
+    Timer {
+        id: retain
+        interval: 300
+    }
+    Loader {
+        active: root.popupOpen || retain.running
+        sourceComponent: PopupCard {
+            id: card
+            anchorItem: root
+            bar: root.bar
+            owner: root
+            open: root.popupOpen
+            contentWidth: card.fittedContentWidth(Style.space(414))
+            contentHeight: card.fittedContentHeight(Math.min(stack.implicitHeight, Style.space(650)))
+            Flickable {
+                anchors.fill: parent
+                clip: true
+                contentHeight: stack.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+                Column {
+                    id: stack
                     width: parent.width
-                    implicitHeight: prefs.implicitHeight
+                    spacing: Style.space(10)
+                    Item {
+                        width: parent.width
+                        implicitHeight: prefs.implicitHeight
+                        LabelText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "󰊶  Google Drive"
+                            font.bold: true
+                            font.pixelSize: Style.font.subtitle
+                        }
+                        Mini {
+                            id: prefs
+                            anchors.right: parent.right
+                            text: "⚙ " + tr.t("settings")
+                            onClicked: root.openSettings()
+                        }
+                    }
                     LabelText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "󰊶  Google Drive"
+                        text: root.mark + "  " + tr.t(root.health)
                         font.bold: true
-                        font.pixelSize: Style.font.subtitle
                     }
-                    Mini {
-                        id: prefs
-                        anchors.right: parent.right
-                        text: "⚙ " + tr.t("settings")
-                        onClicked: root.openSettings()
+                    Repeater {
+                        model: ["last", "next"]
+                        delegate: Item {
+                            required property string modelData
+                            width: stack.width
+                            implicitHeight: detail.implicitHeight
+                            LabelText {
+                                opacity: 0.8
+                                text: parent.modelData === "next" && root.paused ? tr.t("resumeAt") : tr.t(parent.modelData)
+                            }
+                            LabelText {
+                                id: detail
+                                anchors.right: parent.right
+                                text: root.stamp(parent.modelData === "last" ? root.last : root.paused ? root.summary.pause : root.nextSync)
+                            }
+                        }
                     }
-                }
-                LabelText {
-                    text: root.mark + "  " + tr.t(root.health)
-                    font.bold: true
-                }
-                Repeater {
-                    model: ["last", "next"]
-                    delegate: Item {
-                        required property string modelData
-                        width: stack.width
-                        implicitHeight: detail.implicitHeight
+                    Item {
+                        width: parent.width
+                        implicitHeight: space.implicitHeight
                         LabelText {
                             opacity: 0.8
-                            text: parent.modelData === "next" && root.paused ? tr.t("resumeAt") : tr.t(parent.modelData)
+                            text: root.account
+                            anchors.left: parent.left
+                            anchors.right: space.left
                         }
                         LabelText {
-                            id: detail
+                            id: space
                             anchors.right: parent.right
-                            text: root.stamp(parent.modelData === "last" ? root.last : root.paused ? root.summary.pause : root.nextSync)
+                            text: root.known ? tr.t("used").arg(Commons.I18n.formatNumber((root.storage.total - root.storage.free) / 1073741824, 1)).arg(Commons.I18n.formatNumber(root.storage.total / 1073741824, 1)) : quota.running ? tr.t("loading") : tr.t("unknown")
                         }
                     }
-                }
-                Item {
-                    width: parent.width
-                    implicitHeight: space.implicitHeight
-                    LabelText {
-                        opacity: 0.8
-                        text: root.account
-                        anchors.left: parent.left
-                        anchors.right: space.left
-                    }
-                    LabelText {
-                        id: space
-                        anchors.right: parent.right
-                        text: root.known ? tr.t("used").arg(Commons.I18n.formatNumber((root.storage.total - root.storage.free) / 1073741824, 1)).arg(Commons.I18n.formatNumber(root.storage.total / 1073741824, 1)) : quota.running ? tr.t("loading") : tr.t("unknown")
-                    }
-                }
-                Rectangle {
-                    width: parent.width
-                    height: Style.space(5)
-                    radius: height / 2
-                    color: Qt.alpha(Commons.Color.popups.text, 0.17)
                     Rectangle {
-                        width: parent.width * root.usage
-                        height: parent.height
+                        width: parent.width
+                        height: Style.space(5)
                         radius: height / 2
-                        color: Commons.Color.popups.text
+                        color: Qt.alpha(Commons.Color.popups.text, 0.17)
+                        Rectangle {
+                            width: parent.width * root.usage
+                            height: parent.height
+                            radius: height / 2
+                            color: Commons.Color.popups.text
+                        }
                     }
-                }
-                LabelText {
-                    visible: root.known
-                    text: (root.summary.warn && root.usage * 100 >= root.summary.warn ? "⚠  " : "") + tr.t("free").arg(Commons.I18n.formatNumber((root.storage.free || 0) / 1073741824, 1))
-                    opacity: 0.8
-                }
-                Divider {}
-                LabelText {
-                    text: tr.t("folders")
-                    font.bold: true
-                }
-                Repeater {
-                    model: root.rows
-                    delegate: Column {
-                        id: pair
-                        required property var modelData
-                        readonly property bool expanded: root.selected === modelData.id
+                    LabelText {
+                        visible: root.known
+                        text: (root.summary.warn && root.usage * 100 >= root.summary.warn ? "⚠  " : "") + tr.t("free").arg(Commons.I18n.formatNumber((root.storage.free || 0) / 1073741824, 1))
+                        opacity: 0.8
+                    }
+                    Divider {}
+                    LabelText {
+                        text: tr.t("folders")
+                        font.bold: true
+                    }
+                    Repeater {
+                        model: root.rows
+                        delegate: Column {
+                            id: pair
+                            required property var modelData
+                            readonly property bool expanded: root.selected === modelData.id
+                            width: stack.width
+                            spacing: Style.space(6)
+                            Item {
+                                width: parent.width
+                                implicitHeight: Style.space(23)
+                                LabelText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.right: when.left
+                                    text: (pair.modelData.running ? "↻" : pair.modelData.error ? "×" : pair.modelData.last ? (root.now - pair.modelData.last > (root.summary.minutes + 5) * 60 ? "!" : "✓") : "…") + "  " + pair.modelData.name
+                                }
+                                LabelText {
+                                    id: when
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.right: parent.right
+                                    opacity: 0.8
+                                    text: root.stamp(pair.modelData.last) + (pair.expanded ? "  ▴" : "  ▾")
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.selected = pair.expanded ? "" : pair.modelData.id
+                                }
+                            }
+                            LabelText {
+                                visible: pair.expanded
+                                width: parent.width
+                                text: pair.modelData.remote + ":" + pair.modelData.dest
+                            }
+                            LabelText {
+                                visible: !!pair.modelData.error
+                                width: parent.width
+                                text: pair.modelData.error || ""
+                                wrapMode: Text.WrapAnywhere
+                                maximumLineCount: pair.expanded ? 6 : 1
+                            }
+                            Row {
+                                visible: pair.expanded
+                                spacing: Style.space(6)
+                                Mini {
+                                    text: tr.t("local")
+                                    onClicked: root.call([root.helper, "local", pair.modelData.id])
+                                }
+                                Mini {
+                                    text: "Drive ↗"
+                                    onClicked: root.call([root.helper, "web", pair.modelData.id])
+                                }
+                                Mini {
+                                    text: tr.t("sync")
+                                    enabled: !root.busy && !root.paused && root.online
+                                    onClicked: root.call(["systemctl", "--user", "start", "--no-block", "omarchy-rclone-folder@" + pair.modelData.id + ".service"])
+                                }
+                            }
+                        }
+                    }
+                    Divider {}
+                    Button {
+                        text: tr.t("recent") + (root.showActivity ? "  ▴" : "  ▾")
+                        horizontalPadding: 0
+                        onClicked: root.showActivity = !root.showActivity
+                    }
+                    Column {
+                        width: stack.width
+                        spacing: Style.space(7)
+                        visible: root.showActivity
+                        LabelText {
+                            visible: !(root.summary.activity || []).length
+                            text: tr.t("noEvents")
+                            opacity: 0.75
+                        }
+                        Repeater {
+                            model: (root.summary.activity || []).slice(0, 5)
+                            delegate: LabelText {
+                                required property var modelData
+                                width: stack.width
+                                text: (modelData.updated ? "↻" : "") + (({
+                                            up: "↑",
+                                            down: "↓",
+                                            change: "↻",
+                                            delete: "×",
+                                            conflict: "⚠"
+                                        })[modelData.kind] || "·") + "  " + root.stamp(modelData.at) + "   " + modelData.folder + "/" + modelData.name
+                            }
+                        }
+                        Button {
+                            text: tr.t("history")
+                            horizontalPadding: 0
+                            onClicked: root.openSettings("history")
+                        }
+                    }
+                    LabelText {
+                        visible: root.actionFailed
+                        text: tr.t("actionFailed")
+                        width: parent.width
+                    }
+                    Flow {
                         width: stack.width
                         spacing: Style.space(6)
-                        Item {
-                            width: parent.width
-                            implicitHeight: Style.space(23)
-                            LabelText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                anchors.right: when.left
-                                text: (pair.modelData.running ? "↻" : pair.modelData.error ? "×" : pair.modelData.last ? (root.now - pair.modelData.last > (root.summary.minutes + 5) * 60 ? "!" : "✓") : "…") + "  " + pair.modelData.name
-                            }
-                            LabelText {
-                                id: when
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.right: parent.right
-                                opacity: 0.8
-                                text: root.stamp(pair.modelData.last) + (pair.expanded ? "  ▴" : "  ▾")
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.selected = pair.expanded ? "" : pair.modelData.id
-                            }
+                        Mini {
+                            text: tr.t("sync")
+                            enabled: root.online && root.rows.length > 0 && !root.busy && !root.paused
+                            onClicked: root.call(["systemctl", "--user", "start", "--no-block", "omarchy-rclone.service"])
                         }
-                        LabelText {
-                            visible: pair.expanded
-                            width: parent.width
-                            text: pair.modelData.remote + ":" + pair.modelData.dest
-                        }
-                        LabelText {
-                            visible: !!pair.modelData.error
-                            width: parent.width
-                            text: pair.modelData.error || ""
-                            wrapMode: Text.WrapAnywhere
-                            maximumLineCount: pair.expanded ? 6 : 1
-                        }
-                        Row {
-                            visible: pair.expanded
-                            spacing: Style.space(6)
-                            Mini {
-                                text: tr.t("local")
-                                onClicked: root.call([root.helper, "local", pair.modelData.id])
-                            }
-                            Mini {
-                                text: "Drive ↗"
-                                onClicked: root.call([root.helper, "web", pair.modelData.id])
-                            }
-                            Mini {
-                                text: tr.t("sync")
-                                enabled: !root.busy && !root.paused && root.online
-                                onClicked: root.call(["systemctl", "--user", "start", "--no-block", "omarchy-rclone-folder@" + pair.modelData.id + ".service"])
-                            }
-                        }
-                    }
-                }
-                Divider {}
-                Button {
-                    text: tr.t("recent") + (root.showActivity ? "  ▴" : "  ▾")
-                    horizontalPadding: 0
-                    onClicked: root.showActivity = !root.showActivity
-                }
-                Column {
-                    width: stack.width
-                    spacing: Style.space(7)
-                    visible: root.showActivity
-                    LabelText {
-                        visible: !(root.summary.activity || []).length
-                        text: tr.t("noEvents")
-                        opacity: 0.75
-                    }
-                    Repeater {
-                        model: (root.summary.activity || []).slice(0, 5)
-                        delegate: LabelText {
-                            required property var modelData
-                            width: stack.width
-                            text: (modelData.updated ? "↻" : "") + (({
-                                        up: "↑",
-                                        down: "↓",
-                                        change: "↻",
-                                        delete: "×",
-                                        conflict: "⚠"
-                                    })[modelData.kind] || "·") + "  " + root.stamp(modelData.at) + "   " + modelData.folder + "/" + modelData.name
-                        }
-                    }
-                    Button {
-                        text: tr.t("history")
-                        horizontalPadding: 0
-                        onClicked: root.openSettings("history")
-                    }
-                }
-                LabelText {
-                    visible: root.actionFailed
-                    text: tr.t("actionFailed")
-                    width: parent.width
-                }
-                Flow {
-                    width: stack.width
-                    spacing: Style.space(6)
-                    Mini {
-                        text: tr.t("sync")
-                        enabled: root.online && root.rows.length > 0 && !root.busy && !root.paused
-                        onClicked: root.call(["systemctl", "--user", "start", "--no-block", "omarchy-rclone.service"])
-                    }
-                    Mini {
-                        text: tr.t(root.paused ? "resume" : "pause")
-                        enabled: !root.busy
-                        onClicked: {
-                            if (root.paused)
-                                root.call([root.helper, "pause", "0"]);
-                            else
-                                root.showPause = !root.showPause;
-                        }
-                    }
-                    Mini {
-                        text: tr.t("open")
-                        onClicked: {
-                            root.close();
-                            Quickshell.execDetached([root.helper, "open"]);
-                        }
-                    }
-                }
-                Flow {
-                    width: stack.width
-                    visible: root.showPause
-                    spacing: Style.space(6)
-                    Repeater {
-                        model: ["15", "60", "tomorrow", "-1"]
-                        delegate: Mini {
-                            required property string modelData
-                            text: tr.t("pause" + modelData)
+                        Mini {
+                            text: tr.t(root.paused ? "resume" : "pause")
+                            enabled: !root.busy
                             onClicked: {
-                                root.showPause = false;
-                                root.call([root.helper, "pause", modelData]);
+                                if (root.paused)
+                                    root.call([root.helper, "pause", "0"]);
+                                else
+                                    root.showPause = !root.showPause;
+                            }
+                        }
+                        Mini {
+                            text: tr.t("open")
+                            onClicked: {
+                                root.close();
+                                Quickshell.execDetached([root.helper, "open"]);
+                            }
+                        }
+                    }
+                    Flow {
+                        width: stack.width
+                        visible: root.showPause
+                        spacing: Style.space(6)
+                        Repeater {
+                            model: ["15", "60", "tomorrow", "-1"]
+                            delegate: Mini {
+                                required property string modelData
+                                text: tr.t("pause" + modelData)
+                                onClicked: {
+                                    root.showPause = false;
+                                    root.call([root.helper, "pause", modelData]);
+                                }
                             }
                         }
                     }

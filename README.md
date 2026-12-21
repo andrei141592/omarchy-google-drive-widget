@@ -17,12 +17,25 @@ A Google Drive widget for the Omarchy bar. Pair local folders with Google Drive,
 | ! | No successful sync yet, or the last success is overdue |
 | Ⅱ | Paused or no next run scheduled |
 
+## Terminal and agents
+
+After installation, query the last run, diagnose the connection or compare files without opening a window.
+
+```sh
+omarchy-rclone status --json
+omarchy-rclone doctor --json
+omarchy-rclone verify --json
+omarchy-rclone sync --dry-run --json
+```
+
+See the [command reference](docs/cli.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md), [architecture](docs/architecture.md) and [performance measurements](docs/performance.md). Agents can use the [optional skill](skills/omarchy-rclone/SKILL.md) by linking its directory into their skills directory.
+
 ## Using the widget
 
 - **Folders** — Expand a row to see the destination, last successful run and any error. Open either folder or sync just that pair. The top timestamp covers the last successful run of all folders.
-- **Recent activity** — View five events in the popup or open the Activity tab for up to 100. ↑ and ↓ show upload and download, ↻ marks updates, × indicates a deletion and ⚠ indicates a potential conflict. History begins with this version and depends on rclone's log messages. Treat it as a convenience, not an audit log.
+- **Recent activity** — View five events in the popup or open the Activity tab for up to 100. ↑ and ↓ show upload and download, ↻ marks updates, × indicates a deletion and ⚠ indicates a potential conflict. History depends on rclone's log messages. Treat it as a convenience, not an audit log.
 - **Pause** — Choose 15 minutes, an hour, until local midnight or indefinitely. Timed pauses add a wake-up to the user timer. Resume restores the schedule. Use Sync now for an immediate transfer. Pausing never interrupts a running transfer.
-- **Storage** — Opening the popup checks the selected remote. The meter includes other services sharing the account quota. With warnings enabled, successful scheduled runs also check once per day. The default threshold is 90% used.
+- **Storage** — The popup reuses storage readings for up to five minutes. The meter includes other services sharing the account quota. With warnings enabled, successful scheduled runs also check once per day. The default threshold is 90% used.
 - **Settings** — Add, disconnect or reconnect folders. Change the interval from 5 minutes to 24 hours, set a transfer limit in KiB/s, configure notifications and edit extra exclusions. Set bandwidth or the warning threshold to zero to disable that limit or warning.
 
 Each pair needs its own local directory and empty Drive destination for the first run. Confirming a new pair queues it for the next sync. Disconnecting preserves both copies and prior sync state. Reconnecting can propagate changes and deletions made while disconnected. Review both sides first.

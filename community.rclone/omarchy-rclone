@@ -1,0 +1,507 @@
+#!/usr/bin/python3
+"""Public, versioned agent interface. No GUI is required for diagnostics."""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import core as c
+
+VERSION = c.read(c.ROOT / "manifest.json")["version"]
+JSON = "--json" in sys.argv
+COMMANDS = (
+    "status",
+    "folders",
+    "sync",
+    "pause",
+    "resume",
+    "activity",
+    "errors",
+    "conflicts",
+    "doctor",
+    "storage",
+    "config",
+    "verify",
+    "capabilities",
+    "remotes",
+    "open",
+    "settings",
+    "version",
+)
+HINTS = {
+    2: ("invalid_input", "Check capabilities, folder IDs and config validate."),
+    3: ("not_ready", "Check pause state, active transfers and pair markers."),
+    4: ("operation_failed", "Run doctor and inspect the user service log locally."),
+    5: ("differences", "Review the differences before syncing."),
+    6: ("unhealthy", "Read the failing checks and suggested actions."),
+}
+
+
+class Problem(Exception):
+    def __init__(self, code, message, data=None):
+        self.code, self.message, self.data = code, message, data
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Problem(2, "Invalid command or arguments. See --help.")
+
+
+def change(parser):
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--dry-run", action="store_true", help="Validate without changing settings")
+    mode.add_argument("--apply", action="store_true", help="Commit the requested change")
+
+
+def parser():
+    top = Parser(prog="omarchy-rclone", description=__doc__, allow_abbrev=False)
+    top.add_argument("--json", action="store_true", help="Emit one versioned JSON object")
+    top.add_argument("--version", action="version", version=VERSION)
+    sub = top.add_subparsers(dest="cmd", required=True)
+    pages = {k: sub.add_parser(k, allow_abbrev=False) for k in COMMANDS}
+    for cmd in ("sync", "verify", "open"):
+        pages[cmd].add_argument("pair", nargs="?", help="ID or unique local name")
+    pages["sync"].add_argument("--dry-run", action="store_true")
+    pages["open"].add_argument("--web", action="store_true")
+    pages["pause"].add_argument("duration", choices=["15m", "1h", "tomorrow", "indefinite"])
+    pages["activity"].add_argument(
+        "--limit", type=int, default=5, choices=range(1, 101), metavar="1..100"
+    )
+    pages["conflicts"].add_argument("op", choices=["list"])
+    pages["storage"].add_argument("--fresh", action="store_true")
+    pages["doctor"].add_argument("--local", action="store_true", help="Skip cloud checks")
+    fs = pages["folders"].add_subparsers(dest="op")
+    fs.add_parser("list")
+    add = fs.add_parser("add", allow_abbrev=False)
+    for name in ("local", "remote", "destination"):
+        add.add_argument(name)
+    change(add)
+    for op in ("remove", "reconnect"):
+        page = fs.add_parser(op, allow_abbrev=False)
+        page.add_argument("pair")
+        change(page)
+    cfg = pages["config"].add_subparsers(dest="op", required=True)
+    for op in ("show", "validate", "schema"):
+        cfg.add_parser(op)
+    edit = cfg.add_parser("set", allow_abbrev=False)
+    for name in ("minutes", "bandwidth", "warn"):
+        edit.add_argument("--" + name, type=int)
+    edit.add_argument("--notifications", choices=("on", "off"))
+    group = edit.add_mutually_exclusive_group()
+    group.add_argument(
+        "--exclude", action="append", help="Replace extra exclusions. Repeat per pattern."
+    )
+    group.add_argument("--clear-exclusions", action="store_true")
+    change(edit)
+    return top
+
+
+def select(cfg, name=None, detached=False):
+    pairs = cfg.get("detached" if detached else "pairs", [])
+    if name is None:
+        return pairs
+    found = [p for p in pairs if p["id"] == name]
+    if not found:
+        found = [
+            p
+            for p in pairs
+            if name
+            in (Path(p["folder"]).name, str(Path(p["folder"]).relative_to(c.HOME)), p["folder"])
+        ]
+    if len(found) != 1:
+        raise Problem(2, "Unknown or ambiguous folder. Use an ID from folders.")
+    return found
+
+
+def stamp(value):
+    return c.dt.datetime.fromtimestamp(value).astimezone().isoformat() if value else None
+
+
+def schedule():
+    try:
+        raw = c.run(
+            "systemctl",
+            "--user",
+            "show",
+            c.UNIT + ".timer",
+            "-p",
+            "ActiveState",
+            "-p",
+            "NextElapseUSecRealtime",
+        )
+        props = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+        at = props.get("NextElapseUSecRealtime")
+        nxt = int(c.run("date", "-d", at, "+%s")) if at and at != "n/a" else 0
+        return props.get("ActiveState", "unknown"), nxt
+    except (OSError, sp.SubprocessError, ValueError):
+        return "unknown", 0
+
+
+def rows(cfg):
+    out = []
+    for p in cfg["pairs"]:
+        meta = c.read(c.folder(p) / "result.json", {})
+        last = meta.get("last", 0)
+        state = (
+            "running"
+            if meta.get("running")
+            else "failed"
+            if meta.get("error")
+            else "pending"
+            if not last
+            else "overdue"
+            if c.now() - last > (cfg["minutes"] + 5) * 60
+            else "ok"
+        )
+        out.append(
+            dict(
+                id=p["id"],
+                name=str(Path(p["folder"]).relative_to(c.HOME)),
+                target=c.target(p),
+                state=state,
+                last_success=stamp(last),
+            )
+        )
+    return out
+
+
+def status(cfg):
+    timer, nxt = schedule()
+    pairs = rows(cfg)
+    statusfile = c.STATE / "widget-status"
+    lastfile = c.STATE / "widget-success"
+    result = statusfile.read_text().strip() if statusfile.exists() else ""
+    if c.paused(cfg):
+        state = "paused"
+    elif not pairs:
+        state = "empty"
+    elif result in ("running", "failed"):
+        state = result
+    elif timer != "active":
+        state = timer
+    else:
+        states = {p["state"] for p in pairs}
+        state = next((s for s in ("failed", "running", "pending", "overdue") if s in states), "ok")
+    return dict(
+        state=state,
+        timer=timer,
+        interval_minutes=cfg["minutes"],
+        last_success=stamp(int(lastfile.read_text())) if lastfile.exists() else None,
+        next_run=stamp(
+            cfg["pause"] if c.paused(cfg) and cfg["pause"] > 0 else 0 if c.paused(cfg) else nxt
+        ),
+        folders=pairs,
+    )
+
+
+def doctor(cfg, local):
+    checks = []
+
+    def check(name, passed, fix):
+        checks.append(dict(check=name, ok=bool(passed), hint=None if passed else fix))
+
+    check("rclone", shutil.which("rclone"), "Install rclone and check PATH.")
+    check("timer", schedule()[0] == "active", "Check systemctl --user status omarchy-rclone.timer.")
+    check("folders", cfg["pairs"], "Connect a folder in Settings.")
+    check("paused", not c.paused(cfg), "Check the planned resume time.")
+    for p, row in zip(cfg["pairs"], rows(cfg)):
+        base, localdir, dest = c.folder(p), Path(p["folder"]), c.target(p)
+        key = p["id"] + "."
+        marker = p.get("marker", ".omarchy-rclone-check")
+        check(
+            key + "state",
+            c.read(base / "pair.json") == [str(localdir), dest]
+            and (base / "exclusions").is_file()
+            and (base / "bisync").is_dir(),
+            "Check pair paths, filters and stored history. Preserve both copies.",
+        )
+        check(
+            key + "marker",
+            (localdir / marker).is_file() and not (localdir / marker).is_symlink(),
+            "Check the local mount and marker.",
+        )
+        check(key + "recent", row["state"] in ("ok", "running"), "Inspect status and errors.")
+        if not local:
+            try:
+                c.run("rclone", "check", "--one-way", "--include", "/" + marker, localdir, dest)
+                ok = (localdir / marker).is_file()
+            except (OSError, sp.SubprocessError):
+                ok = False
+            check(key + "remote", ok, "Check the Drive account, connection and matching marker.")
+    if not local:
+        for remote in sorted({p["remote"] for p in cfg["pairs"]}):
+            try:
+                q = c.quota(remote, display=False, fresh=True, alert=False)
+                ok = q["free"] > 0
+            except (OSError, sp.SubprocessError, ValueError):
+                ok = False
+            check(remote + ".storage", ok, "Check authorization and available space.")
+    result = dict(checks=checks, local_only=local)
+    if not all(x["ok"] for x in checks):
+        raise Problem(6, "One or more checks need attention.", result)
+    return result
+
+
+def public_name(value):
+    # Conflict messages and filenames can occasionally contain credential assignments.
+    if re.search(r"(?i)(?:token|password|secret|authorization)\s*[:=]|bearer\s+", value):
+        return "[redacted]"
+    return value
+
+
+def compare(cfg, p):
+    local, dest = p["folder"], c.target(p)
+    base = c.folder(p)
+    marker = p.get("marker", ".omarchy-rclone-check")
+    tag = Path(local) / marker
+    if not tag.is_file() or tag.is_symlink() or c.read(base / "pair.json") != [local, dest]:
+        raise Problem(3, "Missing marker or mismatched folder identity.")
+    matched_marker = False
+    filters = base / "exclusions"
+    if not filters.is_file() or not Path(local).is_dir():
+        raise Problem(3, "Folder or filters unavailable.")
+    counts = dict(matched=0, local_only=0, remote_only=0, different=0, errors=0)
+    kinds = dict(zip("=+-*!", counts))
+    sample = []
+    with tempfile.TemporaryDirectory() as tmp:
+        rules = Path(tmp) / "filters"
+        rules.write_text(
+            filters.read_text() + "\n" + "".join("- " + x + "\n" for x in cfg["exclude"])
+        )
+        args = [
+            "rclone",
+            "check",
+            local,
+            dest,
+            "--combined",
+            "-",
+            "--filter-from",
+            rules,
+            "--drive-skip-gdocs",
+            "--drive-skip-shortcuts",
+        ]
+        with sp.Popen(args, stdout=sp.PIPE, text=True, errors="replace") as proc:
+            for line in proc.stdout:
+                kind = kinds.get(line[:1], "errors")
+                if kind == "matched" and line[2:].rstrip() == marker:
+                    matched_marker = True
+                counts[kind] += 1
+                if kind != "matched" and len(sample) < 30:
+                    sample.append(dict(kind=kind, name=public_name(line[2:].rstrip())[:200]))
+    if counts["errors"] or (proc.returncode and not sample):
+        raise Problem(4, "Comparison could not finish.", dict(id=p["id"], counts=counts))
+    if not matched_marker:
+        raise Problem(3, "Remote marker missing, excluded or different.")
+    return dict(id=p["id"], counts=counts, sample=sample, equal=not sample and proc.returncode == 0)
+
+
+def preview(cfg, p):
+    with tempfile.TemporaryDirectory() as tmp:
+        args = c.sync_pair(cfg, p, False, preview=tmp)
+        planned = []
+        count = 0
+        with sp.Popen(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors="replace") as proc:
+            for line in proc.stdout:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                msg = record.get("msg", "")
+                match = re.match(r"- (Path[12])\s+Queue (copy to Path[12]|delete)\s+- (.*)", msg)
+                if match:
+                    count += 1
+                    if len(planned) < 50:
+                        planned.append(
+                            dict(side=match[1], action=match[2], path=public_name(match[3])[:300])
+                        )
+        if proc.returncode:
+            raise Problem(4, "Preview failed or was blocked by a safety check.", dict(id=p["id"]))
+        return dict(id=p["id"], queued=count, sample=planned)
+
+
+def dispatch(a):
+    cmd = a.cmd
+    if cmd == "capabilities":
+        return dict(
+            commands=COMMANDS,
+            intervals=c.INTERVALS,
+            exit_codes={0: "success", **{k: v[0] for k, v in HINTS.items()}},
+            preview=["sync", "folders add", "folders remove", "folders reconnect", "config set"],
+        )
+    if cmd == "version":
+        return dict(version=VERSION)
+    if cmd == "config" and a.op == "schema":
+        return c.read(c.ROOT / "config.schema.json")
+    if cmd == "remotes":
+        return dict(remotes=c.remotes())
+    if cmd == "settings":
+        sp.Popen([c.ROOT / "drive", "settings"], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        return dict(launched=True)
+    try:
+        cfg = c.config()
+    except (ValueError, TypeError, KeyError):
+        if cmd == "doctor":
+            raise Problem(
+                6,
+                "Configuration unavailable.",
+                dict(
+                    local_only=a.local,
+                    checks=[
+                        dict(
+                            check="config",
+                            ok=False,
+                            hint="Check the installation and config schema.",
+                        )
+                    ],
+                ),
+            )
+        raise
+    if cmd == "status":
+        return status(cfg)
+    if cmd == "doctor":
+        return doctor(cfg, a.local)
+    if cmd == "storage":
+        return dict(
+            storage=[
+                c.quota(r, False, fresh=a.fresh, alert=False)
+                for r in sorted({p["remote"] for p in cfg["pairs"]})
+            ]
+        )
+    if cmd in ("pause", "resume"):
+        c.pause(
+            "0"
+            if cmd == "resume"
+            else {"15m": "15", "1h": "60", "indefinite": "-1", "tomorrow": "tomorrow"}[a.duration]
+        )
+        return status(c.config())
+    if cmd == "errors":
+        return dict(
+            errors=[
+                dict(id=r["id"], code="sync_failed", hint="Check doctor and the local service log.")
+                for r in rows(cfg)
+                if r["state"] == "failed"
+            ]
+        )
+    if cmd in ("activity", "conflicts"):
+        events = c.read(c.STATE / "events.json", [])
+        for event in events:
+            event["name"] = public_name(event["name"])
+        if cmd == "conflicts":
+            return dict(recent_conflicts=[e for e in events if e["kind"] == "conflict"])
+        return dict(activity=events[: a.limit])
+    if cmd == "folders":
+        if a.op in (None, "list"):
+            return dict(
+                active=rows(cfg),
+                detached=[dict(id=p["id"], target=c.target(p)) for p in cfg.get("detached", [])],
+            )
+        if a.op == "add":
+            item = c.add(a.local, a.remote, a.destination, preview=a.dry_run)
+        else:
+            item = select(cfg, a.pair, a.op == "reconnect")[0]["id"]
+            (c.remove if a.op == "remove" else c.reconnect)(item, preview=a.dry_run)
+        return dict(action=a.op, dry_run=a.dry_run, pair=item)
+    if cmd == "config":
+        if a.op == "validate":
+            return dict(valid=True)
+        if a.op == "show":
+            return {k: cfg[k] for k in c.DEFAULTS}
+        changes = {
+            k: getattr(a, k)
+            for k in ("minutes", "bandwidth", "warn", "exclude")
+            if getattr(a, k) is not None
+        }
+        if a.notifications is not None:
+            changes["notifications"] = a.notifications == "on"
+        if a.clear_exclusions:
+            changes["exclude"] = []
+        if not changes:
+            raise Problem(2, "No preferences supplied.")
+        with c.locked():
+            updated = dict(c.config(), **changes)
+            c.validate_cfg(updated)
+            if a.apply:
+                c.save(updated)
+        return dict(dry_run=a.dry_run, changed=changes)
+    if cmd == "open":
+        if a.pair:
+            c.open_path(select(cfg, a.pair)[0]["id"], a.web)
+        else:
+            c.open_drive()
+        return dict(launched=True)
+    if cmd == "sync" and not a.dry_run:
+        key = select(cfg, a.pair)[0]["id"] if a.pair else None
+        if not cfg["pairs"]:
+            raise Problem(3, "No active pair.")
+        if c.paused(cfg):
+            raise Problem(3, "Sync is paused.")
+        c.sync("sync", key, wait=False)
+        return status(c.config())
+    with c.locked():
+        cfg = c.config()
+        pairs = select(cfg, a.pair)
+        if not pairs:
+            raise Problem(3, "No active pair.")
+        if cmd == "verify":
+            checks = [compare(cfg, p) for p in pairs]
+            if not all(r["equal"] for r in checks):
+                raise Problem(5, "Folder contents differ.", dict(checks=checks))
+            return dict(checks=checks)
+        return dict(dry_run=True, plans=[preview(cfg, p) for p in pairs])
+
+
+def main():
+    args = [x for x in sys.argv[1:] if x != "--json"]
+    if JSON and (args == ["--version"] or any(x in args for x in ("--help", "-h"))):
+        args = ["version" if args == ["--version"] else "capabilities"]
+    code = 0
+    payload = {"schema_version": 1, "version": VERSION}
+    try:
+        a = parser().parse_args(args)
+        payload["command"] = a.cmd
+        with open(os.devnull, "w") as sink:
+            # Also silence child-process diagnostics, which may contain private paths.
+            original = os.dup(2)
+            try:
+                os.dup2(sink.fileno(), 2)
+                payload["data"] = dispatch(a)
+            finally:
+                os.dup2(original, 2)
+                os.close(original)
+    except Problem as exc:
+        code = exc.code
+        payload["data"] = exc.data
+        payload["message"] = exc.message
+    except (ValueError, TypeError, KeyError, StopIteration, FileNotFoundError) as exc:
+        code = (
+            3 if str(exc).startswith(("A sync", "Missing or invalid local", "Pair changed")) else 2
+        )
+        payload["message"] = "Check configuration, pair history and command arguments."
+    except SystemExit as exc:
+        if not exc.code:
+            return 0
+        code = 4
+    except Exception:
+        code = 4
+    payload["ok"] = not code
+    if code:
+        kind, hint = HINTS[code]
+        payload["error"] = dict(code=kind, hint=hint)
+    text = json.dumps(
+        payload if JSON else payload.get("data") if not code else payload,
+        ensure_ascii=False,
+        indent=None if JSON else 2,
+    )
+    print(text)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

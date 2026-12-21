@@ -52,6 +52,7 @@ echo 'updated content' > "$src/local.txt"
 "$plugin/drive" sync
 cmp "$src/local.txt" "$dest/local.txt"
 grep -rq one "$HOME/cloud/.omarchy-rclone-versions"
+python3 tests/cli.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/features.py
 if [[ ${CHECK_GTK:-0} == 1 ]]; then
   PYTHONDONTWRITEBYTECODE=1 python3 tests/settings.py

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Omarchy Rclone configuration",
+  "type": "object",
+  "oneOf": [
+    {"required": ["folder", "remote", "destination"]},
+    {"required": ["pairs"]}
+  ],
+  "properties": {
+    "folder": {"$ref": "#/$defs/folder"},
+    "remote": {"$ref": "#/$defs/remote"},
+    "destination": {"$ref": "#/$defs/destination"},
+    "pairs": {"type": "array", "items": {"$ref": "#/$defs/pair"}},
+    "detached": {"type": "array", "items": {"$ref": "#/$defs/pair"}},
+    "minutes": {"enum": [5,10,15,20,30,60,120,240,360,720,1440], "default": 15},
+    "pause": {"type": "integer", "minimum": -1, "maximum": 253402300799, "default": 0},
+    "bandwidth": {"type": "integer", "minimum": 0, "maximum": 1048576, "default": 0},
+    "warn": {"type": "integer", "minimum": 0, "maximum": 100, "default": 90},
+    "notifications": {"type": "boolean", "default": true},
+    "exclude": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "drive_folder_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "folder": {"type": "string", "pattern": "^/.+"},
+    "remote": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"},
+    "destination": {"type": "string", "minLength": 1, "pattern": "^[^/]+(/[^/]+)*$"},
+    "pair": {
+      "type": "object",
+      "required": ["id", "folder", "remote", "destination"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^(main|[a-f0-9]{12})$"},
+        "folder": {"$ref": "#/$defs/folder"},
+        "remote": {"$ref": "#/$defs/remote"},
+        "destination": {"$ref": "#/$defs/destination"},
+        "new": {"type": "boolean"},
+        "marker": {"type": "string", "minLength": 2},
+        "version_path": {"$ref": "#/$defs/destination"}
+      }
+    }
+  }
+}

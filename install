@@ -5,12 +5,13 @@ cd "$(dirname "$0")"
 plugin="$HOME/.config/omarchy/plugins/community.rclone"
 units="$HOME/.config/systemd/user"
 config="$HOME/.config/omarchy-rclone.json"
+cli="$HOME/.local/bin/omarchy-rclone"
 case "${1:-}" in
   setup|resume)
     if [[ $1 == setup && $# != 4 ]]; then echo "Usage: ./install setup LOCAL REMOTE DESTINATION" >&2; exit 2; fi
     for cmd in python3 rclone systemctl omarchy omarchy-shell; do command -v "$cmd" >/dev/null; done
     omarchy plugin validate "$PWD/community.rclone"
-    for path in "$plugin" "$units"/omarchy-rclone.{service,timer} "$units/omarchy-rclone-folder@.service"; do
+    for path in "$plugin" "$cli" "$units"/omarchy-rclone.{service,timer} "$units/omarchy-rclone-folder@.service"; do
       if [[ -e "$path" || -L "$path" ]]; then echo "Already exists: $path" >&2; exit 1; fi
     done
     mkdir -p "$(dirname "$plugin")" "$units"
@@ -25,7 +26,9 @@ with open(config,'x') as f:
                    remote=remote,destination=destination), f,indent=2)
 PY
     fi
+    mkdir -p "$HOME/.local/bin"
     cp -R community.rclone "$plugin"
+    ln -s "$plugin/omarchy-rclone" "$cli"
     cp systemd/omarchy-rclone* "$units/"
     if [[ -f "$HOME/.local/state/omarchy-rclone/schedule.saved" ]]; then
       mkdir -p "$units/omarchy-rclone.timer.d"
@@ -58,7 +61,10 @@ PY
       mv "$units/omarchy-rclone.timer.d/schedule.conf" "$HOME/.local/state/omarchy-rclone/schedule.saved"
       rmdir "$units/omarchy-rclone.timer.d" 2>/dev/null || true
     fi
-    for name in drive core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
+    if [[ -L "$cli" && $(readlink "$cli") == "$plugin/omarchy-rclone" ]]; then
+      unlink "$cli"
+    fi
+    for name in drive omarchy-rclone config.schema.json core.py settings.py manifest.json BarWidget.qml exclusions i18n/en.json i18n/ro.json; do
       if [[ -f "$plugin/$name" ]]; then unlink "$plugin/$name"; fi
     done
     rmdir "$plugin/i18n" "$plugin" || echo "Extra plugin files retained."

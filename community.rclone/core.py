@@ -24,7 +24,7 @@ INTERVALS = (5, 10, 15, 20, 30, 60, 120, 240, 360, 720, 1440)
 DEFAULTS = dict(minutes=15, pause=0, notifications=True, bandwidth=0, warn=90, exclude=[])
 os.environ["PATH"] = f"{HOME}/.local/bin:" + os.environ["PATH"]
 os.umask(0o077)
-STATE.mkdir(parents=True, exist_ok=True)
+
 
 
 def now():
@@ -46,6 +46,7 @@ def write(path, value):
 
 @contextmanager
 def locked(wait=False):
+    STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / "lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
@@ -92,12 +93,53 @@ def validate(pairs):
                 raise ValueError("Overlapping local or Drive folders are not allowed")
 
 
+def validate_cfg(cfg):
+    if set(cfg) - (set(DEFAULTS) | {"pairs","detached","drive_folder_id"}):
+        raise ValueError("Unknown configuration key")
+    if "drive_folder_id" in cfg and not re.fullmatch(r"[a-zA-Z0-9_-]+", cfg["drive_folder_id"]):
+        raise ValueError("Invalid Drive folder ID")
+    if not isinstance(cfg["pairs"], list) or not isinstance(cfg.get("detached", []), list):
+        raise ValueError("Invalid pair list")
+    validate(cfg["pairs"])
+    if type(cfg["minutes"]) is not int or cfg["minutes"] not in INTERVALS:
+        raise ValueError("Unsupported interval")
+    for key, low, high in (("pause", -1, 253402300799), ("bandwidth", 0, 1048576), ("warn", 0, 100)):
+        if type(cfg[key]) is not int or not low <= cfg[key] <= high:
+            raise ValueError("Invalid numeric preference")
+    if type(cfg["notifications"]) is not bool:
+        raise ValueError("Invalid notifications setting")
+    if not isinstance(cfg["exclude"], list) or any(
+        not re.fullmatch(r"(?:\*\.)?[\w-][\w. -]*/?", x) for x in cfg["exclude"]
+    ):
+        raise ValueError("Use simple exclusions such as *.tmp or cache/")
+    seen = set()
+    for pair in cfg["pairs"] + cfg.get("detached", []):
+        if set(pair) - {"folder","remote","destination","id","marker","version_path","new"}:
+            raise ValueError("Unknown folder key")
+        if type(pair.get("new", False)) is not bool:
+            raise ValueError("Invalid pair attribute")
+        if pair["id"] in seen:
+            raise ValueError("Duplicate folder ID")
+        seen.add(pair["id"])
+        if not re.fullmatch(r"\.[\w.-]+", pair.get("marker", ".omarchy-rclone-check")):
+            raise ValueError("Invalid marker")
+        if "version_path" in pair and any(
+            not re.fullmatch(r"[\w. -]+", x) or x in (".", "..") for x in pair["version_path"].split("/")
+        ):
+            raise ValueError("Invalid version path")
+    for pair in cfg.get("detached", []):
+        validate([pair])
+
+
 def config():
     cfg = read(CONFIG)
+    if not isinstance(cfg, dict):
+        raise ValueError("Missing or invalid configuration")
     if "pairs" not in cfg:
         cfg = {"pairs": [dict(cfg, id="main")]}
-    validate(cfg["pairs"])
-    return {**DEFAULTS, **cfg}
+    cfg = {**DEFAULTS, **cfg}
+    validate_cfg(cfg)
+    return cfg
 
 
 def folder(p):
@@ -119,7 +161,7 @@ def snapshot(cfg):
         rows.append(dict(id=p["id"], name=str(Path(p["folder"]).relative_to(HOME)),
                          remote=p["remote"], dest=p["destination"], **meta))
     write(STATE / "overview.json", dict(rows=rows, minutes=cfg["minutes"], warn=cfg["warn"],
-                                        pause=cfg["pause"], activity=read(STATE / "events.json", [])))
+                                        pause=cfg["pause"], activity=read(STATE / "events.json", [])[:5]))
 
 
 def notify(cfg, msg):
@@ -145,9 +187,7 @@ def schedule(cfg):
 
 
 def save(cfg):
-    validate(cfg["pairs"])
-    if any(not re.fullmatch(r"(?:\*\.)?[\w-][\w. -]*/?", x) for x in cfg["exclude"]):
-        raise ValueError("Use simple exclusions such as *.tmp or cache/")
+    validate_cfg(cfg)
     old = config()
     write(CONFIG, cfg)
     try:
@@ -180,7 +220,7 @@ def pause(value):
         save(dict(cfg, pause=until))
 
 
-def add(local, remote, destination):
+def add(local, remote, destination, preview=False):
     with locked():
         cfg = config()
         p = dict(new=True, id=secrets.token_hex(6), folder=str(Path(local).resolve(strict=True)),
@@ -190,28 +230,33 @@ def add(local, remote, destination):
             raise ValueError("This folder already has a sync marker. Reconnect its existing pair.")
         if not Path(local).is_dir() or remote not in remotes():
             raise ValueError("Choose a local directory and a configured Drive remote")
+        if preview:
+            return dict(local=p["folder"], target=target(p), requires_empty_destination=True)
         cfg["pairs"].append(p)
         save(cfg)
         return p["id"]
 
 
-def remove(key):
+def remove(key, preview=False):
     with locked():
         cfg = config()
         p = find(cfg, key)
         if (folder(p) / "pair.json").exists():
             cfg.setdefault("detached", []).append(p)
         cfg["pairs"].remove(p)
-        save(cfg)
+        if not preview:
+            save(cfg)
 
 
-def reconnect(key):
+def reconnect(key, preview=False):
     with locked():
         cfg = config()
         p = next(p for p in cfg["detached"] if p["id"] == key)
         cfg["pairs"].append(p)
         cfg["detached"].remove(p)
-        save(cfg)
+        validate_cfg(cfg)
+        if not preview:
+            save(cfg)
 
 
 def find(cfg, key):
@@ -254,7 +299,7 @@ def record(log, events, p, direction):
         kind = "conflict"
         name = name or msg.split(" - ", 1)[-1][:120]
     if kind and name and name != p.get("marker", ".omarchy-rclone-check"):
-        events.appendleft(dict(at=now(), folder=Path(p["folder"]).name, name=name[:200],
+        events.appendleft(dict(at=now(), pair=p["id"], folder=Path(p["folder"]).name, name=name[:200],
                                kind=kind, updated="replaced" in msg))
     return direction
 
@@ -263,7 +308,7 @@ def transfer(args, p):
     events = deque(read(STATE / "events.json", []), maxlen=100)
     direction = "change"
     errors = deque(maxlen=3)
-    moved = set()
+    moved = deque(maxlen=1024)
     with sp.Popen(args + ["--use-json-log", "--color", "NEVER", "-v"],
                   stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors="replace") as proc:
         for line in proc.stdout:
@@ -273,7 +318,7 @@ def transfer(args, p):
                 errors.append(line.strip()[:160])
                 continue
             if entry.get("msg") == "Moved (server-side)" and entry.get("object"):
-                moved.add(entry["object"])
+                moved.append(entry["object"])
             if entry.get("msg") == "Copied (new)" and entry.get("object") in moved:
                 entry["msg"] = "Copied (replaced existing)"
             direction = record(entry, events, p, direction)
@@ -284,7 +329,11 @@ def transfer(args, p):
         raise RuntimeError(" · ".join(errors) or f"rclone exited with {proc.returncode}")
 
 
-def sync_pair(cfg, p, initial):
+def filter_args(cfg):
+    return [arg for pattern in cfg["exclude"] for arg in ("--exclude", pattern)]
+
+
+def sync_pair(cfg, p, initial, preview=None):
     base = folder(p)
     local = Path(p["folder"])
     dest = target(p)
@@ -293,8 +342,10 @@ def sync_pair(cfg, p, initial):
         raise ValueError("Missing folder or invalid marker")
     pair = [str(local), dest]
     db, filters, identity = base / "bisync", base / "exclusions", base / "pair.json"
-    base.mkdir(parents=True, exist_ok=True)
+    if initial and preview is not None:
+        raise ValueError("Initialize an empty destination first")
     if initial:
+        base.mkdir(parents=True, exist_ok=True)
         if identity.exists() or db.exists() or (local / marker).exists():
             raise ValueError("Pair already initialized or incomplete. Inspect state before retrying.")
         if p["remote"] not in remotes():
@@ -314,6 +365,14 @@ def sync_pair(cfg, p, initial):
         if not (local / marker).is_file() or (local / marker).is_symlink():
             raise ValueError("Missing or invalid local sync marker")
         run("rclone", "check", "--one-way", "--include", "/" + marker, str(local), dest)
+    if preview is not None:
+        # Keep dry-run locks and reconstructed listings out of the active database.
+        tmp = Path(preview)
+        db = shutil.copytree(db, tmp / "bisync")
+        for f in (filters, base / "exclusions.md5"):
+            if f.exists():
+                shutil.copyfile(f, tmp / f.name)
+        filters = tmp / "exclusions"
     stamp = str(time.time_ns())
     version_path = p.get("version_path", ".omarchy-rclone-versions/" + p["id"])
     if any(not re.fullmatch(r"[\w. -]+", x) or x in (".", "..") for x in version_path.split("/")):
@@ -327,17 +386,16 @@ def sync_pair(cfg, p, initial):
         args.append("--resync")
     if cfg["bandwidth"]:
         args.extend(["--bwlimit", str(int(cfg["bandwidth"])) + "K"])
-    for pattern in cfg["exclude"]:
-        if not re.fullmatch(r"(?:\*\.)?[\w-][\w. -]*/?", pattern):
-            raise ValueError("Use simple exclusions such as *.tmp or cache/")
-        args.extend(["--exclude", pattern])
+    args.extend(filter_args(cfg))
+    if preview is not None:
+        return args + ["--dry-run", "--use-json-log", "--color", "NEVER", "-v"]
     transfer(args, p)
     if initial:
         write(identity, pair)
 
 
-def sync(action, key=None):
-    with locked(wait=True):
+def sync(action, key=None, wait=True):
+    with locked(wait=wait):
         cfg = config()
         if paused(cfg):
             if action == "scheduled":
@@ -378,22 +436,28 @@ def sync(action, key=None):
             checked = STATE / ("quota-" + remote)
             if not checked.exists() or now()-checked.stat().st_mtime >= 86400:
                 try:
-                    quota(remote, display=False)
+                    quota(remote, display=False, fresh=True)
                     checked.touch()
                 except (sp.SubprocessError, ValueError):
                     print("Storage check unavailable", file=sys.stderr)
 
 
-def quota(remote, display=True):
+def quota(remote, display=True, fresh=False, alert=True):
     cfg = config()
     if not any(p["remote"] == remote for p in cfg["pairs"]):
         raise ValueError("Unknown remote")
-    info = json.loads(run("rclone", "about", remote + ":", "--json"))
-    total, free = info.get("total", 0), info.get("free", -1)
-    if total > 0 and free >= 0 and cfg["warn"] and (total-free)*100 >= total*cfg["warn"]:
+    cache = STATE / ("storage-" + remote + ".json")
+    info = read(cache, {})
+    if fresh or not 0 <= now() - info.get("checked", 0) < 300:
+        raw = json.loads(run("rclone", "about", remote + ":", "--json"))
+        info = dict(remote=remote, total=raw.get("total", 0), free=raw.get("free", -1), checked=now())
+        write(cache, info)
+    total, free = info["total"], info["free"]
+    if alert and total > 0 and free >= 0 and cfg["warn"] and (total-free)*100 >= total*cfg["warn"]:
         alarm = STATE / ("alert-" + remote)
         if not alarm.exists() or now()-alarm.stat().st_mtime > 86400:
             notify(cfg, f"Low Drive storage on {remote} ({100*free/total:.1f}% free)")
             alarm.touch()
     if display:
-        print(json.dumps(dict(remote=remote, total=total, free=free)))
+        print(json.dumps(info))
+    return info
