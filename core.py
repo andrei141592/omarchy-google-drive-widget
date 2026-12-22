@@ -15,12 +15,14 @@ import time
 from collections import deque
 from contextlib import contextmanager
 
+import unit_files
+
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parent
 STATE = HOME / ".local/state/omarchy-rclone"
 CONFIG = HOME / ".config/omarchy-rclone.json"
 UNIT = "omarchy-rclone"
-DROP = HOME / ".config/systemd/user/omarchy-rclone.timer.d/schedule.conf"
+DROP = unit_files.DROP
 INTERVALS = (5, 10, 15, 20, 30, 60, 120, 240, 360, 720, 1440)
 DEFAULTS = dict(
     minutes=15, pause=0, watch=False, notifications=True, bandwidth=0, warn=90, exclude=[]
@@ -207,7 +209,7 @@ def notify(cfg, msg):
         sp.Popen(["notify-send", "Google Drive", msg], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
 
-def schedule(cfg):
+def schedule_text(cfg):
     minutes = cfg["minutes"]
     if minutes not in INTERVALS:
         raise ValueError("Unsupported interval")
@@ -221,14 +223,18 @@ def schedule(cfg):
             + dt.datetime.fromtimestamp(cfg["pause"]).strftime("%Y-%m-%d %H:%M:%S")
             + "\n"
         )
-    DROP.parent.mkdir(parents=True, exist_ok=True)
-    DROP.write_text(text)
+    return text
+
+
+def schedule(cfg):
+    unit_files.update_schedule(schedule_text(cfg))
     run("systemctl", "--user", "daemon-reload")
     if sp.run(["systemctl", "--user", "is-enabled", "--quiet", UNIT + ".timer"]).returncode == 0:
         run("systemctl", "--user", "restart", UNIT + ".timer")
 
 
 def configure_watch(cfg):
+    unit_files.verify()
     unit = UNIT + "-watch.service"
     if cfg["watch"]:
         run("systemctl", "--user", "enable", unit)

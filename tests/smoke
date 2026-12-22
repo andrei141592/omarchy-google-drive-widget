@@ -14,7 +14,13 @@ printf '[fixture]\ntype = alias\nremote = %s/cloud\n' "$HOME" > "$RCLONE_CONFIG"
 for cmd in omarchy omarchy-shell notify-send; do
   printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/$cmd"
 done
-printf '#!/bin/sh\nif [ "$2" = show ]; then echo inactive; fi\nexit 0\n' > "$HOME/bin/systemctl"
+cat > "$HOME/bin/systemctl" <<'SH'
+#!/bin/sh
+case "$*" in
+  *FragmentPath*) echo "$HOME/.config/systemd/user/$3";;
+  *show*) echo inactive;;
+esac
+SH
 cat > "$HOME/bin/rclone" <<'SH'
 #!/usr/bin/env bash
 if [[ $1 == listremotes ]]; then echo 'fixture: drive'; exit; fi
@@ -34,6 +40,7 @@ state="$HOME/.local/state/omarchy-rclone"
 expect_failure() {
   if "$@" >"$HOME/negative.log" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
 }
+python3 -B tests/ownership.py
 echo one > "$src/local.txt"
 echo private > "$src/.env"
 ./install setup "$src" fixture Test

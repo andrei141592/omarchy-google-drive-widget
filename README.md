@@ -157,7 +157,9 @@ For a standalone installation, run this from your original checkout instead.
 
 Removal disables the widget and timer, removes installed code and units, and preserves both folders, rclone credentials, configuration and sync history. For a previously initialized pair, run `./install resume` from the new checkout followed by `./install start`. Do not change the configured pair during an upgrade.
 
-Upgrading from 0.1.0? Run the old checkout’s `./install remove` first, then use `./install resume` and `./install start` here. Your original pair becomes the first row. Keep its remote, marker, filters and stored listings intact.
+Setup and resume refuse existing unit files or `omarchy-rclone.timer.d/schedule.conf`. They record the checkout and installed files in `~/.local/state/omarchy-rclone/units.json`. Keep the original checkout and receipt until removal. Resume rebuilds the schedule from configuration, not from `schedule.saved`. A manually edited override stays in place on removal and blocks automatic schedule changes and reinstallation until you resolve the conflict.
+
+If a unit was edited, replaced, or installed before receipts existed, the installer refuses to take ownership. Inspect the user units, their links and overrides before manually retiring **only** files you recognize as part of the old installation. Do not rely on an older uninstaller to distinguish them. Keep your remote, marker, filters and stored listings intact.
 
 ## Development
 
